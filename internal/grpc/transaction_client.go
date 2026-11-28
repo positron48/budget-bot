@@ -22,12 +22,15 @@ type CreateTransactionRequest struct {
 	Description string
 	CategoryID  string
 	OccurredAt  time.Time
+	RequestKey  string
 }
 
 // TransactionClient exposes transaction operations.
 type TransactionClient interface {
-	CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (string, error)
-	UpdateTransactionCategory(ctx context.Context, txID, categoryID, accessToken string) error
+	CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (*pb.Transaction, error)
+	UpdateTransactionCategory(ctx context.Context, tenant, txID, categoryID, accessToken string) (*pb.Transaction, error)
+	UpdateTransactionAccount(ctx context.Context, tenant, txID, accountID, accessToken string) (*pb.Transaction, error)
+	GetTransaction(ctx context.Context, tenant, txID, accessToken string) (*pb.Transaction, error)
 	ListRecent(ctx context.Context, tenantID string, limit int, accessToken string) ([]*pb.Transaction, error)
 	ListForExport(ctx context.Context, tenantID string, from, to time.Time, limit int, accessToken string) ([]*pb.Transaction, error)
 }
@@ -37,15 +40,21 @@ type TransactionClient interface {
 type FakeTransactionClient struct{}
 
 // CreateTransaction returns a fake transaction id.
-func (f *FakeTransactionClient) CreateTransaction(_ context.Context, req *CreateTransactionRequest, _ string) (string, error) {
+func (f *FakeTransactionClient) CreateTransaction(_ context.Context, req *CreateTransactionRequest, _ string) (*pb.Transaction, error) {
 	if req.Description == "FAIL" {
-		return "", fmt.Errorf("forced failure")
+		return nil, fmt.Errorf("forced failure")
 	}
-	return "tx-" + req.Description, nil
+	return &pb.Transaction{Id: "tx-" + req.Description, Amount: &pb.Money{MinorUnits: req.AmountMinor, CurrencyCode: req.Currency}, CategoryId: req.CategoryID}, nil
 }
 
-func (f *FakeTransactionClient) UpdateTransactionCategory(_ context.Context, _, _, _ string) error {
-	return nil
+func (f *FakeTransactionClient) UpdateTransactionCategory(_ context.Context, _, id, category, _ string) (*pb.Transaction, error) {
+	return &pb.Transaction{Id: id, CategoryId: category}, nil
+}
+func (f *FakeTransactionClient) UpdateTransactionAccount(_ context.Context, _, id, account, _ string) (*pb.Transaction, error) {
+	return &pb.Transaction{Id: id, AssetAccountId: account}, nil
+}
+func (f *FakeTransactionClient) GetTransaction(_ context.Context, tenant, id, _ string) (*pb.Transaction, error) {
+	return &pb.Transaction{Id: id, TenantId: tenant}, nil
 }
 
 // ListRecent returns an empty list in the fake client.
@@ -70,7 +79,7 @@ func NewGRPCTransactionClient(c pb.TransactionServiceClient, logger *zap.Logger)
 }
 
 // CreateTransaction creates a transaction and returns its id.
-func (g *TransactionGRPCClient) CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (string, error) {
+func (g *TransactionGRPCClient) CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (*pb.Transaction, error) {
 	g.logger.Debug("CreateTransaction request",
 		zap.String("tenantID", req.TenantID),
 		zap.String("type", req.Type),
@@ -81,15 +90,15 @@ func (g *TransactionGRPCClient) CreateTransaction(ctx context.Context, req *Crea
 		zap.Time("occurredAt", req.OccurredAt),
 		zap.String("accessToken", accessToken[:int(math.Min(float64(len(accessToken)), 10))]+"..."))
 
-	if accessToken != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
-	}
+	ctx = budgetContext(ctx, req.TenantID, accessToken)
 	pbReq := &pb.CreateTransactionRequest{
-		Type:       mapType(req.Type),
-		CategoryId: req.CategoryID,
-		Amount:     &pb.Money{CurrencyCode: req.Currency, MinorUnits: req.AmountMinor},
-		OccurredAt: timestamppb.New(req.OccurredAt),
-		Comment:    req.Description,
+		UseDefaultAssetAccount: true,
+		RequestKey:             req.RequestKey,
+		Type:                   mapType(req.Type),
+		CategoryId:             req.CategoryID,
+		Amount:                 &pb.Money{CurrencyCode: req.Currency, MinorUnits: req.AmountMinor},
+		OccurredAt:             timestamppb.New(req.OccurredAt),
+		Comment:                req.Description,
 	}
 
 	g.logger.Debug("CreateTransaction gRPC request",
@@ -102,28 +111,34 @@ func (g *TransactionGRPCClient) CreateTransaction(ctx context.Context, req *Crea
 	res, err := g.client.CreateTransaction(ctx, pbReq)
 	if err != nil {
 		g.logger.Error("CreateTransaction gRPC call failed", zap.Error(err))
-		return "", err
+		return nil, err
 	}
 
 	g.logger.Debug("CreateTransaction gRPC response",
 		zap.String("transactionId", res.Transaction.Id))
 
-	return res.Transaction.Id, nil
+	return res.Transaction, nil
 }
 
 // UpdateTransactionCategory updates only category for an existing transaction.
-func (g *TransactionGRPCClient) UpdateTransactionCategory(ctx context.Context, txID, categoryID, accessToken string) error {
-	if accessToken != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
-	}
-	_, err := g.client.UpdateTransaction(ctx, &pb.UpdateTransactionRequest{
-		Id: txID,
-		Transaction: &pb.Transaction{
-			CategoryId: categoryID,
-		},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"category_id"}},
+func (g *TransactionGRPCClient) UpdateTransactionCategory(ctx context.Context, tenant, txID, categoryID, accessToken string) (*pb.Transaction, error) {
+	return g.updateField(ctx, tenant, txID, accessToken, "category_id", &pb.Transaction{CategoryId: categoryID})
+}
+
+func (g *TransactionGRPCClient) UpdateTransactionAccount(ctx context.Context, tenant, txID, accountID, accessToken string) (*pb.Transaction, error) {
+	return g.updateField(ctx, tenant, txID, accessToken, "asset_account_id", &pb.Transaction{AssetAccountId: accountID})
+}
+
+func (g *TransactionGRPCClient) updateField(ctx context.Context, tenant, id, token, path string, patch *pb.Transaction) (*pb.Transaction, error) {
+	res, err := g.client.UpdateTransaction(budgetContext(ctx, tenant, token), &pb.UpdateTransactionRequest{
+		Id: id, Transaction: patch, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{path}},
 	})
-	return err
+	return res.GetTransaction(), err
+}
+
+func (g *TransactionGRPCClient) GetTransaction(ctx context.Context, tenant, id, token string) (*pb.Transaction, error) {
+	res, err := g.client.GetTransaction(budgetContext(ctx, tenant, token), &pb.GetTransactionRequest{Id: id})
+	return res.GetTransaction(), err
 }
 
 // ListRecent returns recent transactions.

@@ -9,6 +9,8 @@ import "google/protobuf/field_mask.proto";
 import "budget/v1/common.proto";
 
 message Transaction {
+  string asset_account_name = 16; // response-only display name
+  string payment_occurrence_id = 15; // response-only recurring payment link
   string id = 1;                           // UUID
   string tenant_id = 2;                    // UUID
   string user_id = 3;                      // UUID
@@ -20,6 +22,9 @@ message Transaction {
   google.protobuf.Timestamp occurred_at = 9;
   string comment = 10;
   google.protobuf.Timestamp created_at = 11;
+  bool is_extraordinary = 12;              // one-off operation excluded from reports on demand
+  Money display_amount = 14; // optional equivalent in requested display currency
+  string asset_account_id = 13;            // optional account balance affected by this transaction
 }
 
 message CreateTransactionRequest {
@@ -28,6 +33,10 @@ message CreateTransactionRequest {
   Money amount = 3;                        // original amount
   google.protobuf.Timestamp occurred_at = 4;
   string comment = 5;
+  bool is_extraordinary = 6;
+  string asset_account_id = 7;
+  string request_key = 8;
+  bool use_default_asset_account = 9; // on create only, when no explicit account is supplied
 }
 message CreateTransactionResponse { Transaction transaction = 1; }
 
@@ -45,6 +54,7 @@ message GetTransactionRequest { string id = 1; }
 message GetTransactionResponse { Transaction transaction = 1; }
 
 message ListTransactionsRequest {
+  string target_currency_code = 9; // optional response valuation currency
   PageRequest page = 1;
   DateRange date_range = 2;
   repeated string category_ids = 3;
@@ -69,8 +79,9 @@ service TransactionService {
   rpc GetTransactionsTotals(GetTransactionsTotalsRequest) returns (GetTransactionsTotalsResponse);
 }
 
-// Filtered totals for transactions (ignores pagination). Totals are returned in tenant base currency.
+// Filtered totals ignore pagination. Empty target_currency_code uses the stored tenant base amounts.
 message GetTransactionsTotalsRequest {
+  string target_currency_code = 8; // empty preserves legacy base-currency totals
   DateRange date_range = 1;
   repeated string category_ids = 2;
   TransactionType type = 3;        // optional filter
@@ -81,8 +92,6 @@ message GetTransactionsTotalsRequest {
 }
 
 message GetTransactionsTotalsResponse {
-  Money total_income = 1;   // in tenant base currency
-  Money total_expense = 2;  // in tenant base currency
+  Money total_income = 1;   // in requested currency, or tenant base currency
+  Money total_expense = 2;  // in requested currency, or tenant base currency
 }
-
-

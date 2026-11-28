@@ -91,7 +91,7 @@ func main() {
 	opCtxRepo := repository.NewSQLiteOperationContextRepository(dbConn)
 
 	// Wire OAuth clients
-	catClient, reportClient, tenantClient, txClient, oauthClient, authClient := grpcwire.WireClients(log)
+	catClient, reportClient, tenantClient, txClient, oauthClient, authClient, accountClient := grpcwire.WireClients(log)
 
 	// Create OAuth manager
 	oauthManager := botpkg.NewOAuthManagerWithAuthClient(oauthClient, authClient, sessionRepo, log, cfg.OAuth.WebBaseURL)
@@ -103,6 +103,7 @@ func main() {
 		WithCategoryClient(catClient).
 		WithReportClient(reportClient).
 		WithTransactionClient(txClient).
+		WithAccountClient(accountClient).
 		WithTenantClient(tenantClient)
 	if cfg.OpenRouter.Enable {
 		if cfg.OpenRouter.APIKey == "" || cfg.OpenRouter.Model == "" {

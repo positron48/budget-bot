@@ -70,16 +70,14 @@ func NewGRPCCategoryClient(c pb.CategoryServiceClient, logger *zap.Logger) *Cate
 }
 
 // ListCategories returns categories with optional locale translation.
-func (g *CategoryGRPCClient) ListCategories(ctx context.Context, _ string, accessToken string, transactionType domain.TransactionType, locale ...string) ([]*domain.Category, error) {
+func (g *CategoryGRPCClient) ListCategories(ctx context.Context, tenantID string, accessToken string, transactionType domain.TransactionType, locale ...string) ([]*domain.Category, error) {
     g.logger.Debug("ListCategories request", 
         zap.String("transactionType", string(transactionType)),
         zap.String("accessToken", accessToken[:int(math.Min(float64(len(accessToken)), 10))] + "..."),
         zap.Strings("locale", locale))
     
-    if accessToken != "" {
-        ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
-    }
-    
+    ctx = budgetContext(ctx,tenantID,accessToken)
+
     // Determine category kind based on transaction type
     var kind pb.CategoryKind
     if transactionType == domain.TransactionIncome {

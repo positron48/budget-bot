@@ -32,6 +32,7 @@ type Handler struct {
 	matcher    *CategoryMatcher
 	nameMapper *CategoryNameMapper
 	txClient   grpcclient.TransactionClient
+	accounts   grpcclient.AccountClient
 	prefs      repository.PreferencesRepository
 	report     grpcclient.ReportClient
 	drafts     repository.DraftRepository
@@ -96,6 +97,11 @@ func (h *Handler) WithTransactionClient(tc grpcclient.TransactionClient) *Handle
 	if tc != nil {
 		h.txClient = tc
 	}
+	return h
+}
+
+func (h *Handler) WithAccountClient(client grpcclient.AccountClient) *Handler {
+	h.accounts = client
 	return h
 }
 
@@ -269,8 +275,8 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 					}
 				}
 				if catID == "" {
-					kb := ui.CreateCategoryKeyboard(list)
 					opID := uuid.NewString()
+					kb := ui.CreateChangeCategoryKeyboard(list, opID)
 					if h.opCtxs != nil {
 						_ = h.opCtxs.Create(ctx, &repository.OperationContext{
 							OpID:                opID,
@@ -323,8 +329,9 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 				categoryDisplayName = catID
 			}
 
-			txID, err := h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
+			saved, err := h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
 				TenantID:    sess.TenantID,
+				RequestKey:  fmt.Sprintf("telegram:%d:%d", update.Message.Chat.ID, update.Message.MessageID),
 				Type:        string(parsed.Type),
 				AmountMinor: parsed.Amount.AmountMinor,
 				Currency:    cur,
@@ -334,7 +341,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 					if parsed.OccurredAt != nil {
 						return *parsed.OccurredAt
 					}
-					return time.Now()
+					return update.Message.Time()
 				}(),
 			}, sess.AccessToken)
 
@@ -346,6 +353,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 				return
 			}
 
+			txID := saved.GetId()
 			opID := uuid.NewString()
 			if h.opCtxs != nil {
 				_ = h.opCtxs.Create(ctx, &repository.OperationContext{
@@ -377,6 +385,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 			msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("%s %s %.2f %s — %s\n%s: %s",
 				tr(locale, "✅ Сохранено:", "✅ Saved:"),
 				txTypeLabel(string(parsed.Type), locale), amt, cur, parsed.Description, label, categoryDisplayName))
+			msg.Text += accountLine(locale, saved)
 			msg.ReplyMarkup = ui.CreatePostSelectionKeyboard(source, opID, locale)
 			sent, _ := h.bot.Send(msg)
 			if h.opCtxs != nil && sent.MessageID != 0 {
@@ -487,6 +496,10 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	data := cb.Data
+	if strings.HasPrefix(data, "acct:") {
+		h.handleAccountCallback(ctx, cb)
+		return
+	}
 
 	if strings.HasPrefix(data, "v1:remember:") {
 		opID := strings.TrimPrefix(data, "v1:remember:")
@@ -501,6 +514,19 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 	if strings.HasPrefix(data, "v1:change:") {
 		opID := strings.TrimPrefix(data, "v1:change:")
 		h.handleChangeCallback(ctx, cb, opID)
+		return
+	}
+	if strings.HasPrefix(data, "v2:cat:") {
+		parts := strings.Split(data, ":")
+		if len(parts) == 4 {
+			op, okOp := ui.ExpandID(parts[2])
+			cat, okCat := ui.ExpandID(parts[3])
+			if okOp && okCat {
+				h.handleCategorySelectV1(ctx, cb, cat+":"+op)
+				return
+			}
+		}
+		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, ""))
 		return
 	}
 	if strings.HasPrefix(data, "v1:cat_select:") {
@@ -540,6 +566,10 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 			return
 		}
 
+		if opID, ok := rec.Context["op_id"].(string); ok && opID != "" && h.opCtxs != nil {
+			h.handleCategorySelectV1(ctx, cb, categoryID+":"+opID)
+			return
+		}
 		rec.Context["category_id"] = categoryID
 		// Create transaction immediately
 		var amountMinor int64
@@ -555,7 +585,7 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		desc, _ := rec.Context["desc"].(string)
 
 		// Create transaction immediately
-		_, err = h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
+		saved, err := h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
 			TenantID:    sess.TenantID,
 			Type:        typeStr,
 			AmountMinor: amountMinor,
@@ -585,7 +615,7 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		// Clear state and send success message
 		_ = h.states.ClearState(ctx, cb.From.ID)
 		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Сохранено", "Saved")))
-		_, _ = h.bot.Send(tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf("%s %s %.2f %s — %s (%s: %s)",
+		msg := tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf("%s %s %.2f %s — %s (%s: %s)",
 			tr(locale, "✅ Сохранено:", "✅ Saved:"),
 			txTypeLabel(typeStr, locale),
 			float64(amountMinor)/100.0,
@@ -593,7 +623,16 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 			desc,
 			tr(locale, "категория", "category"),
 			categoryName,
-		)))
+		)+accountLine(locale, saved))
+		if h.opCtxs != nil {
+			opID, txID := uuid.NewString(), saved.GetId()
+			op := &repository.OperationContext{OpID: opID, TelegramID: cb.From.ID, TenantID: sess.TenantID, TransactionID: &txID,
+				DescriptionOriginal: desc, CategoryIDSelected: &categoryID, CategoryNameSelected: &categoryName, SelectionSource: "manual", TxType: typeStr, AmountMinor: amountMinor, Currency: currency}
+			if err := h.opCtxs.Create(ctx, op); err == nil {
+				msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale)
+			}
+		}
+		_, _ = h.bot.Send(msg)
 		metrics.IncTransactionsSaved("ok")
 		return
 	}
@@ -680,6 +719,8 @@ func (h *Handler) handleCommand(ctx context.Context, update tgbotapi.Update) {
 		h.handleCategories(ctx, update)
 	case "language":
 		h.handleLanguage(ctx, update)
+	case "accounts", "settings":
+		h.showAccountSettings(ctx, update.Message)
 	case "currency":
 		h.handleCurrency(ctx, update)
 	case "stats":
@@ -801,6 +842,10 @@ func (h *Handler) handleChangeCallback(ctx context.Context, cb *tgbotapi.Callbac
 		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Нет сессии", "No session")))
 		return
 	}
+	if op.TelegramID != cb.From.ID || op.TenantID != sess.TenantID {
+		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Операция недоступна", "Transaction unavailable")))
+		return
+	}
 	txType := domain.TransactionExpense
 	if op.TxType == "income" {
 		txType = domain.TransactionIncome
@@ -856,6 +901,10 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Нет сессии", "No session")))
 		return
 	}
+	if op.TelegramID != cb.From.ID || op.TenantID != sess.TenantID {
+		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Операция недоступна", "Transaction unavailable")))
+		return
+	}
 	txType := domain.TransactionExpense
 	if op.TxType == "income" {
 		txType = domain.TransactionIncome
@@ -866,9 +915,11 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 			categoryName = n
 		}
 	}
+	var saved *pb.Transaction
 	if op.TransactionID == nil || *op.TransactionID == "" {
-		txID, err := h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
+		saved, err = h.txClient.CreateTransaction(ctx, &grpcclient.CreateTransactionRequest{
 			TenantID:    op.TenantID,
+			RequestKey:  "telegram-op:" + opID,
 			Type:        op.TxType,
 			AmountMinor: op.AmountMinor,
 			Currency:    op.Currency,
@@ -878,16 +929,17 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 				if op.OccurredAt != nil {
 					return *op.OccurredAt
 				}
-				return time.Now()
+				return op.CreatedAt
 			}(),
 		}, sess.AccessToken)
 		if err != nil {
 			_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Ошибка", "Error")))
 			return
 		}
-		_ = h.opCtxs.SetTransactionID(ctx, opID, txID)
+		_ = h.opCtxs.SetTransactionID(ctx, opID, saved.GetId())
 	} else {
-		if err := h.txClient.UpdateTransactionCategory(ctx, *op.TransactionID, categoryID, sess.AccessToken); err != nil {
+		saved, err = h.txClient.UpdateTransactionCategory(ctx, op.TenantID, *op.TransactionID, categoryID, sess.AccessToken)
+		if err != nil {
 			_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Ошибка", "Error")))
 			return
 		}
@@ -924,7 +976,7 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 			categoryName,
 		)
 	}
-	msg := tgbotapi.NewMessage(cb.Message.Chat.ID, txt)
+	msg := tgbotapi.NewMessage(cb.Message.Chat.ID, txt+accountLine(locale, saved))
 	msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale)
 	sent, _ := h.bot.Send(msg)
 	if sent.MessageID != 0 {
@@ -1876,6 +1928,8 @@ func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) 
 • 🇷🇺 Русский
 • 🇺🇸 English
 
+/accounts - Личные счета по умолчанию для каждой валюты
+
 /currency - Настройка валюты
 Показывает клавиатуру для выбора валюты по умолчанию
 • ₽ RUB
@@ -1891,8 +1945,7 @@ func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) 
 • Валюта по умолчанию
 • Статус авторизации
 
-/settings - Общие настройки
-Аналогично /profile
+/settings - Открыть настройки счетов
 
 💡 *Рекомендации:*
 • Установите удобный язык интерфейса
@@ -1903,6 +1956,7 @@ func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) 
 
 /language - Choose interface language
 /currency - Choose default currency
+/accounts - Set your default account for each currency
 /profile - Show user profile`
 	}
 

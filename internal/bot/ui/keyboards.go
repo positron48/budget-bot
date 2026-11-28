@@ -27,21 +27,30 @@ func CreatePostSelectionKeyboard(source, opID, locale string) tgbotapi.InlineKey
 		forgetLabel = "Forget choice"
 		rememberLabel = "Remember choice"
 	}
+	accountLabel := "Сменить счёт"
+	if locale == "en" {
+		accountLabel = "Change account"
+	}
+	account := tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(accountLabel, "acct:edit:"+opID))
 	change := tgbotapi.NewInlineKeyboardButtonData(changeLabel, "v1:change:"+opID)
 	if source == "mapping" {
 		forget := tgbotapi.NewInlineKeyboardButtonData(forgetLabel, "v1:forget:"+opID)
-		return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(forget, change))
+		return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(forget, change), account)
 	}
 	remember := tgbotapi.NewInlineKeyboardButtonData(rememberLabel, "v1:remember:"+opID)
-	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(remember, change))
+	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(remember, change), account)
 }
 
 // CreateChangeCategoryKeyboard builds category keyboard bound to operation id.
 func CreateChangeCategoryKeyboard(categories []*domain.Category, opID string) tgbotapi.InlineKeyboardMarkup {
-	_ = opID
+	op := ShortID(opID)
 	var rows [][]tgbotapi.InlineKeyboardButton
 	for _, c := range categories {
-		btn := tgbotapi.NewInlineKeyboardButtonData(c.Emoji+" "+c.Name, "v1:cat_select:"+c.ID)
+		data := "v1:cat_select:" + c.ID
+		if id := ShortID(c.ID); op != "" && id != "" {
+			data = "v2:cat:" + op + ":" + id
+		}
+		btn := tgbotapi.NewInlineKeyboardButtonData(c.Emoji+" "+c.Name, data)
 		rows = append(rows, tgbotapi.NewInlineKeyboardRow(btn))
 	}
 	return tgbotapi.NewInlineKeyboardMarkup(rows...)

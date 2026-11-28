@@ -25,7 +25,7 @@ func TestFakeTransactionClient_CreateTransaction(t *testing.T) {
 	transactionID, err := client.CreateTransaction(ctx, req, "access_token")
 	
 	assert.NoError(t, err)
-	assert.Equal(t, "tx-такси", transactionID)
+	assert.Equal(t, "tx-такси", transactionID.GetId())
 }
 
 func TestFakeTransactionClient_CreateTransaction_EmptyDescription(t *testing.T) {
@@ -45,7 +45,7 @@ func TestFakeTransactionClient_CreateTransaction_EmptyDescription(t *testing.T) 
 	transactionID, err := client.CreateTransaction(ctx, req, "access_token")
 	
 	assert.NoError(t, err)
-	assert.Equal(t, "tx-", transactionID)
+	assert.Equal(t, "tx-", transactionID.GetId())
 }
 
 func TestFakeTransactionClient_CreateTransaction_SpecialCharacters(t *testing.T) {
@@ -65,7 +65,7 @@ func TestFakeTransactionClient_CreateTransaction_SpecialCharacters(t *testing.T)
 	transactionID, err := client.CreateTransaction(ctx, req, "access_token")
 	
 	assert.NoError(t, err)
-	assert.Equal(t, "tx-café & restaurant", transactionID)
+	assert.Equal(t, "tx-café & restaurant", transactionID.GetId())
 }
 
 func TestFakeTransactionClient_ListRecent(t *testing.T) {
