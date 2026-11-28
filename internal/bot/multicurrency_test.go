@@ -30,3 +30,38 @@ func TestConflictingCurrencies(t *testing.T) {
 		}
 	}
 }
+
+func TestDecimalAmountAndNumericDescription(t *testing.T) {
+	for _, tc := range []struct {
+		input, description string
+		minor              int64
+		day, month         int
+	}{
+		{"6.02$ проезд по карте pass10", "проезд по карте pass10", 602, 0, 0},
+		{"$6.02 карта10", "карта10", 602, 0, 0},
+		{"6.02 USD проезд 10", "проезд 10", 602, 0, 0},
+		{"USD 6.02 2 билета", "2 билета", 602, 0, 0},
+		{"6.02 проезд 10", "проезд 10", 602, 0, 0},
+		{"pass10 10$ проезд", "pass10 проезд", 1000, 0, 0},
+		{"28.11 6.02$ сумма10", "сумма10", 602, 28, 11},
+		{"6.02$ карта10 28.11", "карта10", 602, 28, 11},
+		{"6.02 20.05$ такси", "такси", 2005, 6, 2},
+		{"28.11, 6.02 такси", "такси", 602, 28, 11},
+		{"28.11 6.02 такси", "такси", 602, 28, 11},
+		{"20 евро такси 12.08", "такси", 2000, 12, 8},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			got, err := NewMessageParser().ParseMessage(tc.input)
+			if err != nil || !got.IsValid || got.Amount.AmountMinor != tc.minor || got.Description != tc.description {
+				t.Fatalf("parsed %+v (amount %+v), error %v", got, got.Amount, err)
+			}
+			if tc.day == 0 {
+				if got.OccurredAt != nil {
+					t.Fatalf("unexpected date %v", got.OccurredAt)
+				}
+			} else if got.OccurredAt == nil || got.OccurredAt.Local().Day() != tc.day || int(got.OccurredAt.Local().Month()) != tc.month {
+				t.Fatalf("expected %d.%d, got %v", tc.day, tc.month, got.OccurredAt)
+			}
+		})
+	}
+}

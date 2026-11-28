@@ -3,9 +3,12 @@ package bot
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"budget-bot/internal/domain"
 )
@@ -35,7 +38,7 @@ func NewMessageParser() *MessageParser { return &MessageParser{currency: NewCurr
 
 var (
 	amountRe   = regexp.MustCompile(`(?i)([+\-]?\d+[\.,]?\d*)`)
-	dateDDMMYY = regexp.MustCompile(`\b(\d{1,2})[\./](\d{1,2})(?:[\./](\d{2,4}))?\b`)
+	dateDDMMYY = regexp.MustCompile(`^(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?$`)
 )
 
 // ParseMessage converts input text into a ParsedTransaction.
@@ -69,49 +72,39 @@ func (p *MessageParser) ParseMessage(text string) (*ParsedTransaction, error) {
 		lower = strings.ReplaceAll(lower, "позавчера", "")
 	}
 
-	// DD.MM(.YYYY)
-	// An undated decimal amount such as 12.05 EUR must not become May 12.
-	// Accept a numeric date only when another amount is present.
-	dateMatch := dateDDMMYY.FindStringSubmatchIndex(lower)
-	if m := dateDDMMYY.FindStringSubmatch(lower); len(m) > 0 && dateMatch != nil && amountRe.MatchString(lower[:dateMatch[0]]+lower[dateMatch[1]:]) {
-		day, _ := strconv.Atoi(m[1])
-		mon, _ := strconv.Atoi(m[2])
-		year := now.Year()
-		if m[3] != "" {
-			y, _ := strconv.Atoi(m[3])
-			if y < 100 { // YY -> 20YY heuristic
-				y = 2000 + y
-			}
-			year = y
-		}
-		if day >= 1 && day <= 31 && mon >= 1 && mon <= 12 {
-			// Create time in local timezone first, then convert to UTC
-			// This ensures that "01.08" always means August 1st in user's timezone
-			localTime := time.Date(year, time.Month(mon), day, 0, 0, 0, 0, now.Location())
-			utcTime := localTime.UTC()
-			result.OccurredAt = &utcTime
-			lower = strings.Replace(lower, m[0], "", 1)
-		}
-	}
-
-	// Currency (optional)
-	if code, _, cleaned := p.currency.ParseCurrency(lower); code != "" {
-		if code == "CONFLICT" {
+	// Keep currency, dates and amounts tied to their source words. A number
+	// inside an identifier (e.g. pass10) is never a second amount.
+	words := strings.Fields(lower)
+	tokens := make([]transactionWord, len(words))
+	for i, word := range words {
+		code, _, cleaned := p.currency.ParseCurrency(word)
+		if code == "CONFLICT" || (code != "" && result.Currency != "" && code != result.Currency) {
 			result.Errors = append(result.Errors, "Укажите одну валюту операции / Specify one transaction currency")
 			return result, nil
 		}
-		result.Currency = code
-		lower = cleaned
+		if code != "" {
+			result.Currency = code
+		}
+		date := numericDate(word, now)
+		tokens[i] = transactionWord{currency: code, date: date}
+		words[i] = cleaned
+		// Slash dates and dates with an explicit year cannot be decimal amounts.
+		if date == nil || (!strings.Contains(word, "/") && strings.Count(word, ".") == 1) {
+			tokens[i].amount = standaloneAmount(cleaned)
+		}
 	}
-
-	// Amount (+/-) and type inference from the matched token
-	if m := amountRe.FindStringSubmatch(lower); len(m) > 0 {
-		token := strings.TrimSpace(m[1])
-		var sign int64 = 1
-		if strings.HasPrefix(token, "-") {
-			sign = -1
-		} else if strings.HasPrefix(token, "+") {
-			sign = 1
+	if i := amountWord(tokens, result.OccurredAt == nil); i >= 0 {
+		loc := tokens[i].amount
+		token := words[i][loc[0]:loc[1]]
+		words[i] = strings.TrimSpace(words[i][:loc[0]] + words[i][loc[1]:])
+		if result.OccurredAt == nil {
+			for j, word := range tokens {
+				if j != i && word.date != nil {
+					result.OccurredAt = word.date
+					words[j] = ""
+					break
+				}
+			}
 		}
 		numeric := strings.ReplaceAll(token, ",", ".")
 		numericAbs := strings.TrimLeft(numeric, "+-")
@@ -132,21 +125,16 @@ func (p *MessageParser) ParseMessage(text string) (*ParsedTransaction, error) {
 			wholeAbs, _ := strconv.ParseInt(numericAbs, 10, 64)
 			result.Amount = domain.NewMoney(wholeAbs*100, result.Currency)
 		}
-		lower = strings.Replace(lower, m[0], "", 1)
 
 		// Determine type by sign; default to expense
-		if sign < 0 {
-			result.Type = domain.TransactionExpense
-		} else if strings.HasPrefix(token, "+") {
+		result.Type = domain.TransactionExpense
+		if strings.HasPrefix(token, "+") {
 			result.Type = domain.TransactionIncome
-		} else {
-			result.Type = domain.TransactionExpense
 		}
 	}
 
 	// Remaining text as description
-	desc := strings.TrimSpace(lower)
-	result.Description = desc
+	result.Description = strings.Join(slices.DeleteFunc(words, func(word string) bool { return word == "" }), " ")
 
 	// Validate
 	verrs := p.Validate(result)
@@ -159,6 +147,74 @@ func (p *MessageParser) ParseMessage(text string) (*ParsedTransaction, error) {
 		result.IsValid = true
 	}
 	return result, nil
+}
+
+type transactionWord struct {
+	amount   []int
+	currency string
+	date     *time.Time
+}
+
+func numericDate(word string, now time.Time) *time.Time {
+	m := dateDDMMYY.FindStringSubmatch(strings.Trim(word, "(),;:!?[]"))
+	if m == nil {
+		return nil
+	}
+	day, _ := strconv.Atoi(m[1])
+	month, _ := strconv.Atoi(m[2])
+	year := now.Year()
+	if m[3] != "" {
+		year, _ = strconv.Atoi(m[3])
+		if year < 100 {
+			year += 2000
+		}
+	}
+	date := time.Date(year, time.Month(month), day, 0, 0, 0, 0, now.Location())
+	if date.Day() != day || int(date.Month()) != month {
+		return nil
+	}
+	utc := date.UTC()
+	return &utc
+}
+
+func standaloneAmount(word string) []int {
+	for _, loc := range amountRe.FindAllStringIndex(word, -1) {
+		before, _ := utf8.DecodeLastRuneInString(word[:loc[0]])
+		after, _ := utf8.DecodeRuneInString(word[loc[1]:])
+		if unicode.IsLetter(before) || unicode.IsLetter(after) || before == '_' || after == '_' {
+			continue
+		}
+		return loc
+	}
+	return nil
+}
+
+// Prefer currency attached to the number, then a separate currency word.
+// With no currency marker, "12.08 100 кофе" follows the date-first syntax.
+func amountWord(tokens []transactionWord, allowDate bool) int {
+	first, adjacent := -1, -1
+	for i, t := range tokens {
+		if t.amount == nil {
+			continue
+		}
+		if t.currency != "" {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+		if adjacent < 0 && ((i > 0 && tokens[i-1].currency != "" && tokens[i-1].amount == nil) ||
+			(i+1 < len(tokens) && tokens[i+1].currency != "" && tokens[i+1].amount == nil)) {
+			adjacent = i
+		}
+	}
+	if adjacent >= 0 {
+		return adjacent
+	}
+	if first >= 0 && allowDate && tokens[first].date != nil && first+1 < len(tokens) && tokens[first+1].amount != nil {
+		return first + 1
+	}
+	return first
 }
 
 // Validate performs basic validation of the parsed transaction.
