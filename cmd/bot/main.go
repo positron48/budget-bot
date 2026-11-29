@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // Use embedded zones for payment reminders when system tzdata is unavailable.
 
 	botpkg "budget-bot/internal/bot"
 	"budget-bot/internal/llm"

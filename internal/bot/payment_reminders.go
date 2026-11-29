@@ -13,7 +13,6 @@ import (
 	"budget-bot/internal/repository"
 	tg "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 	"go.uber.org/zap"
-	_ "time/tzdata"
 )
 
 // Cover every local calendar date around UTC, then match the timezone of each payment.
