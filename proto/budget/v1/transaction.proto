@@ -51,6 +51,8 @@ message CreateTransactionRequest {
 message CreateTransactionResponse { Transaction transaction = 1; }
 
 message UpdateTransactionRequest {
+  optional int64 expected_split_version = 4; // reject edits based on stale amounts or category allocations
+  optional string expected_asset_account_id = 5; // empty expects an unassigned account
   string id = 1;
   Transaction transaction = 2;            // new values
   google.protobuf.FieldMask update_mask = 3; // paths relative to Transaction (e.g. "category_id,amount,comment,occurred_at")

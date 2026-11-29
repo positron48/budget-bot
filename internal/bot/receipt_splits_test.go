@@ -85,7 +85,7 @@ func TestTelegramSplitFromSavedReceipt(t *testing.T) {
 	fixture := &splitTransactionFixture{}
 	h := NewHandler(api, repository.NewSQLiteDialogStateRepository(db), NewOAuthManager(nil, sessions, log, ""), mappings, categories, log).
 		WithOperationContexts(repository.NewSQLiteOperationContextRepository(db)).WithPreferences(repository.NewSQLitePreferencesRepository(db)).WithTransactionClient(fixture)
-	h.WithReceiptSplits(db)
+	h.WithReceiptDB(db)
 	user := &tg.User{ID: 81}
 	chat := &tg.Chat{ID: user.ID}
 	next := func() sent {

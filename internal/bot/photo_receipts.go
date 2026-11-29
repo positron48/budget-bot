@@ -425,7 +425,7 @@ func (h *Handler) savePhoto(ctx context.Context, s *repository.UserSession, c ph
 	for _, g := range d.Groups {
 		text += "\n" + g.Name + " · " + displayPaymentAmount(g.Amount, d.Currency)
 	}
-	_, _ = h.bot.Request(tg.NewEditMessageText(s.TelegramID, message, text))
+	_, _ = h.bot.Request(tg.NewEditMessageTextAndMarkup(s.TelegramID, message, text, editReceiptKeyboard(locale, c.txID)))
 }
 
 func (h *Handler) retryPhoto(s *repository.UserSession, c photoCard, message int, locale string) {

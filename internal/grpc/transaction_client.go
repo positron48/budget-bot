@@ -27,6 +27,7 @@ type CreateTransactionRequest struct {
 
 // TransactionClient exposes transaction operations.
 type TransactionClient interface {
+	UpdateTransactionAmount(ctx context.Context, tenant, token string, req *pb.UpdateTransactionRequest) (*pb.Transaction, error)
 	SetSplit(ctx context.Context, tenant, token string, req *pb.SetTransactionSplitRequest) (*pb.Transaction, error)
 	CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (*pb.Transaction, error)
 	UpdateTransactionCategory(ctx context.Context, tenant, txID, categoryID, accessToken string) (*pb.Transaction, error)
@@ -56,6 +57,15 @@ func (f *FakeTransactionClient) UpdateTransactionAccount(_ context.Context, _, i
 }
 func (f *FakeTransactionClient) GetTransaction(_ context.Context, tenant, id, _ string) (*pb.Transaction, error) {
 	return &pb.Transaction{Id: id, TenantId: tenant}, nil
+}
+
+func (f *FakeTransactionClient) UpdateTransactionAmount(_ context.Context, _, _ string, _ *pb.UpdateTransactionRequest) (*pb.Transaction, error) {
+	return nil, fmt.Errorf("editing requires a connected budget")
+}
+
+func (g *TransactionGRPCClient) UpdateTransactionAmount(ctx context.Context, tenant, token string, req *pb.UpdateTransactionRequest) (*pb.Transaction, error) {
+	res, err := g.client.UpdateTransaction(budgetContext(ctx, tenant, token), req)
+	return res.GetTransaction(), err
 }
 
 // ListRecent returns an empty list in the fake client.

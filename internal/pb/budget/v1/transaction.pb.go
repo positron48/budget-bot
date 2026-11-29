@@ -432,12 +432,14 @@ func (x *CreateTransactionResponse) GetTransaction() *Transaction {
 }
 
 type UpdateTransactionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Transaction   *Transaction           `protobuf:"bytes,2,opt,name=transaction,proto3" json:"transaction,omitempty"`                 // new values
-	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"` // paths relative to Transaction (e.g. "category_id,amount,comment,occurred_at")
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	ExpectedSplitVersion   *int64                 `protobuf:"varint,4,opt,name=expected_split_version,json=expectedSplitVersion,proto3,oneof" json:"expected_split_version,omitempty"`        // reject edits based on stale amounts or category allocations
+	ExpectedAssetAccountId *string                `protobuf:"bytes,5,opt,name=expected_asset_account_id,json=expectedAssetAccountId,proto3,oneof" json:"expected_asset_account_id,omitempty"` // empty expects an unassigned account
+	Id                     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Transaction            *Transaction           `protobuf:"bytes,2,opt,name=transaction,proto3" json:"transaction,omitempty"`                 // new values
+	UpdateMask             *fieldmaskpb.FieldMask `protobuf:"bytes,3,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"` // paths relative to Transaction (e.g. "category_id,amount,comment,occurred_at")
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *UpdateTransactionRequest) Reset() {
@@ -468,6 +470,20 @@ func (x *UpdateTransactionRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use UpdateTransactionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTransactionRequest) Descriptor() ([]byte, []int) {
 	return file_budget_v1_transaction_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *UpdateTransactionRequest) GetExpectedSplitVersion() int64 {
+	if x != nil && x.ExpectedSplitVersion != nil {
+		return *x.ExpectedSplitVersion
+	}
+	return 0
+}
+
+func (x *UpdateTransactionRequest) GetExpectedAssetAccountId() string {
+	if x != nil && x.ExpectedAssetAccountId != nil {
+		return *x.ExpectedAssetAccountId
+	}
+	return ""
 }
 
 func (x *UpdateTransactionRequest) GetId() string {
@@ -1307,12 +1323,16 @@ const file_budget_v1_transaction_proto_rawDesc = "" +
 	"requestKey\x129\n" +
 	"\x19use_default_asset_account\x18\t \x01(\bR\x16useDefaultAssetAccount\"U\n" +
 	"\x19CreateTransactionResponse\x128\n" +
-	"\vtransaction\x18\x01 \x01(\v2\x16.budget.v1.TransactionR\vtransaction\"\xa1\x01\n" +
-	"\x18UpdateTransactionRequest\x12\x0e\n" +
+	"\vtransaction\x18\x01 \x01(\v2\x16.budget.v1.TransactionR\vtransaction\"\xd5\x02\n" +
+	"\x18UpdateTransactionRequest\x129\n" +
+	"\x16expected_split_version\x18\x04 \x01(\x03H\x00R\x14expectedSplitVersion\x88\x01\x01\x12>\n" +
+	"\x19expected_asset_account_id\x18\x05 \x01(\tH\x01R\x16expectedAssetAccountId\x88\x01\x01\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x128\n" +
 	"\vtransaction\x18\x02 \x01(\v2\x16.budget.v1.TransactionR\vtransaction\x12;\n" +
 	"\vupdate_mask\x18\x03 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
-	"updateMask\"U\n" +
+	"updateMaskB\x19\n" +
+	"\x17_expected_split_versionB\x1c\n" +
+	"\x1a_expected_asset_account_id\"U\n" +
 	"\x19UpdateTransactionResponse\x128\n" +
 	"\vtransaction\x18\x01 \x01(\v2\x16.budget.v1.TransactionR\vtransaction\"*\n" +
 	"\x18DeleteTransactionRequest\x12\x0e\n" +
@@ -1482,6 +1502,7 @@ func file_budget_v1_transaction_proto_init() {
 		return
 	}
 	file_budget_v1_common_proto_init()
+	file_budget_v1_transaction_proto_msgTypes[4].OneofWrappers = []any{}
 	file_budget_v1_transaction_proto_msgTypes[14].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

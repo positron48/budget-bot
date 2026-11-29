@@ -124,7 +124,7 @@ func main() {
 		receiptReader := llm.NewOpenRouterClientWithSocks5Proxy(cfg.OpenRouter.BaseURL, cfg.OpenRouter.APIKey, cfg.OpenRouter.ReceiptModel, max(cfg.OpenRouter.Timeout, 45*time.Second), cfg.OpenRouter.Socks5Proxy)
 		h.WithPhotoReceipts(dbConn, receiptReader, apiEndpoint)
 	}
-	h.WithReceiptSplits(dbConn)
+	h.WithReceiptDB(dbConn)
 	h.WithPayments(paymentClient, dbConn)
 	go h.RunPaymentReminders(ctx)
 

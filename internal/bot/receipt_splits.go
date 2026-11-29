@@ -106,7 +106,7 @@ type splitPrompt struct {
 
 func (h *Handler) getSplitPrompt(ctx context.Context, user int64, message int) (splitPrompt, error) {
 	var p splitPrompt
-	err := h.splitDB.QueryRowContext(ctx, `SELECT operation_id,category_id,tenant_id,user_id,transaction_id,split_version
+	err := h.receiptDB.QueryRowContext(ctx, `SELECT operation_id,category_id,tenant_id,user_id,transaction_id,split_version
 	  FROM split_prompts WHERE telegram_id=? AND message_id=?`, user, message).Scan(&p.op, &p.category, &p.tenant, &p.user, &p.tx, &p.version)
 	return p, err
 }
@@ -124,7 +124,7 @@ func (h *Handler) handleSplitCallback(ctx context.Context, cb *tg.CallbackQuery)
 	answer := tr(locale, "Покупка изменилась или недоступна. Откройте разбивку заново.", "Receipt changed or unavailable. Reopen the split.")
 	defer func() { _, _ = h.bot.Request(tg.NewCallback(cb.ID, answer)) }()
 	data := strings.Split(cb.Data, ":")
-	if h.splitDB == nil || h.opCtxs == nil || len(data) < 3 {
+	if h.receiptDB == nil || h.opCtxs == nil || len(data) < 3 {
 		return
 	}
 	if data[1] == "cancel" {
@@ -222,7 +222,7 @@ func (h *Handler) handleSplitCallback(ctx context.Context, cb *tg.CallbackQuery)
 		if err != nil {
 			return
 		}
-		_, e = h.splitDB.ExecContext(ctx, `INSERT INTO split_prompts(telegram_id,message_id,tenant_id,user_id,operation_id,transaction_id,split_version,category_id) VALUES(?,?,?,?,?,?,?,?)`,
+		_, e = h.receiptDB.ExecContext(ctx, `INSERT INTO split_prompts(telegram_id,message_id,tenant_id,user_id,operation_id,transaction_id,split_version,category_id) VALUES(?,?,?,?,?,?,?,?)`,
 			chat, sent.MessageID, r.session.TenantID, r.session.UserID, op, r.tx.Id, r.tx.SplitVersion, cat)
 	default:
 		return
@@ -233,7 +233,7 @@ func (h *Handler) handleSplitCallback(ctx context.Context, cb *tg.CallbackQuery)
 }
 
 func (h *Handler) handleSplitAmount(ctx context.Context, msg *tg.Message) bool {
-	if h.splitDB == nil || msg.From == nil || msg.Chat == nil || msg.Chat.ID != msg.From.ID || msg.ReplyToMessage == nil {
+	if h.receiptDB == nil || msg.From == nil || msg.Chat == nil || msg.Chat.ID != msg.From.ID || msg.ReplyToMessage == nil {
 		return false
 	}
 	chat := msg.From.ID

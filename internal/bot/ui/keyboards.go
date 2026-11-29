@@ -39,13 +39,18 @@ func CreatePostSelectionKeyboard(source, opID, locale string, expense bool) tgbo
 		}
 		account = append(account, tgbotapi.NewInlineKeyboardButtonData(label, "sp:open:"+ShortID(opID)))
 	}
+	edit := "Исправить"
+	if locale == "en" {
+		edit = "Edit amount"
+	}
+	editRow := tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(edit, "edit:op:"+opID))
 	change := tgbotapi.NewInlineKeyboardButtonData(changeLabel, "v1:change:"+opID)
 	if source == "mapping" {
 		forget := tgbotapi.NewInlineKeyboardButtonData(forgetLabel, "v1:forget:"+opID)
-		return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(forget, change), account)
+		return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(forget, change), account, editRow)
 	}
 	remember := tgbotapi.NewInlineKeyboardButtonData(rememberLabel, "v1:remember:"+opID)
-	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(remember, change), account)
+	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(remember, change), account, editRow)
 }
 
 // CreateChangeCategoryKeyboard builds category keyboard bound to operation id.

@@ -33,7 +33,7 @@ type Handler struct {
 	matcher    *CategoryMatcher
 	nameMapper *CategoryNameMapper
 	txClient   grpcclient.TransactionClient
-	splitDB    *sql.DB
+	receiptDB  *sql.DB
 	photos     *photoReceipts
 	payments   *paymentHandler
 	accounts   grpcclient.AccountClient
@@ -164,7 +164,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 
-	if h.handleReceiptCorrection(ctx, update.Message) {
+	if h.handleAmountEditReply(ctx, update.Message) || h.handleReceiptCorrection(ctx, update.Message) {
 		return
 	}
 	if len(update.Message.Photo) > 0 {
@@ -510,6 +510,10 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	data := cb.Data
+	if strings.HasPrefix(data, "edit:") {
+		h.handleAmountEditCallback(ctx, cb)
+		return
+	}
 	if strings.HasPrefix(data, "rc:") {
 		h.handlePhotoCallback(ctx, cb)
 		return
@@ -1001,9 +1005,9 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 		txt = fmt.Sprintf(
 			"%s %.2f %s — %s\n%s: %s",
 			txTypeLabel(op.TxType, locale),
-			float64(op.AmountMinor)/100.0,
-			op.Currency,
-			op.DescriptionOriginal,
+			float64(saved.GetAmount().GetMinorUnits())/100.0,
+			saved.GetAmount().GetCurrencyCode(),
+			saved.GetComment(),
 			tr(locale, "Категория обновлена", "Category updated"),
 			categoryName,
 		)
@@ -1485,6 +1489,7 @@ func (h *Handler) handleRecent(ctx context.Context, update tgbotapi.Update) {
 		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Нет данных", "No data")))
 		return
 	}
+	var rows [][]tgbotapi.InlineKeyboardButton
 	var b strings.Builder
 	b.WriteString(tr(locale, "Последние транзакции:\n", "Recent transactions:\n"))
 	for _, t := range txs {
@@ -1501,8 +1506,16 @@ func (h *Handler) handleRecent(ctx context.Context, update tgbotapi.Update) {
 			label = tr(locale, "Возврат · ", "Refund · ") + label
 		}
 		fmt.Fprintf(&b, "- %s%.2f %s %s\n", sign, amt, curr, label)
+		if update.Message.Chat.ID == update.Message.From.ID && editableAmount(sess, t) {
+			title := tr(locale, "Исправить", "Edit") + " · " + displayPaymentAmount(t.Amount.MinorUnits, curr) + " " + label
+			rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(title, "edit:recent:"+t.Id)))
+		}
 	}
-	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, b.String()))
+	msg := tgbotapi.NewMessage(update.Message.Chat.ID, b.String())
+	if len(rows) > 0 {
+		msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(rows...)
+	}
+	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleExport(ctx context.Context, update tgbotapi.Update) {
@@ -2048,4 +2061,4 @@ func (h *Handler) showAdminHelp(ctx context.Context, update tgbotapi.Update) {
 	_, _ = h.bot.Send(msg)
 }
 
-func (h *Handler) WithReceiptSplits(db *sql.DB) { h.splitDB = db }
+func (h *Handler) WithReceiptDB(db *sql.DB) { h.receiptDB = db }
