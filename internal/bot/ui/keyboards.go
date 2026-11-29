@@ -18,7 +18,7 @@ func CreateCategoryKeyboard(categories []*domain.Category) tgbotapi.InlineKeyboa
 }
 
 // CreatePostSelectionKeyboard builds actions after category is selected.
-func CreatePostSelectionKeyboard(source, opID, locale string) tgbotapi.InlineKeyboardMarkup {
+func CreatePostSelectionKeyboard(source, opID, locale string, expense bool) tgbotapi.InlineKeyboardMarkup {
 	changeLabel := "Сменить категорию"
 	forgetLabel := "Забыть выбор"
 	rememberLabel := "Запомнить выбор"
@@ -32,6 +32,13 @@ func CreatePostSelectionKeyboard(source, opID, locale string) tgbotapi.InlineKey
 		accountLabel = "Change account"
 	}
 	account := tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(accountLabel, "acct:edit:"+opID))
+	if expense {
+		label := "Разделить"
+		if locale == "en" {
+			label = "Split"
+		}
+		account = append(account, tgbotapi.NewInlineKeyboardButtonData(label, "sp:open:"+ShortID(opID)))
+	}
 	change := tgbotapi.NewInlineKeyboardButtonData(changeLabel, "v1:change:"+opID)
 	if source == "mapping" {
 		forget := tgbotapi.NewInlineKeyboardButtonData(forgetLabel, "v1:forget:"+opID)

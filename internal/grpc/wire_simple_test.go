@@ -102,7 +102,7 @@ func TestFakeOAuthClient_GetAuthLogs(t *testing.T) {
 func TestWireClients(t *testing.T) {
 	logger := zap.NewNop()
 	
-	categoryClient, reportClient, tenantClient, transactionClient, oauthClient, authClient, _ := WireClients(logger)
+	categoryClient, reportClient, tenantClient, transactionClient, oauthClient, authClient, _, _ := WireClients(logger)
 	
 	assert.Nil(t, categoryClient)
 	assert.Nil(t, reportClient)

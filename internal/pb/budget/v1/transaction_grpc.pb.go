@@ -19,6 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	TransactionService_SetTransactionSplit_FullMethodName   = "/budget.v1.TransactionService/SetTransactionSplit"
+	TransactionService_CreatePurchaseRefund_FullMethodName  = "/budget.v1.TransactionService/CreatePurchaseRefund"
 	TransactionService_CreateTransaction_FullMethodName     = "/budget.v1.TransactionService/CreateTransaction"
 	TransactionService_UpdateTransaction_FullMethodName     = "/budget.v1.TransactionService/UpdateTransaction"
 	TransactionService_DeleteTransaction_FullMethodName     = "/budget.v1.TransactionService/DeleteTransaction"
@@ -31,6 +33,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type TransactionServiceClient interface {
+	SetTransactionSplit(ctx context.Context, in *SetTransactionSplitRequest, opts ...grpc.CallOption) (*SetTransactionSplitResponse, error)
+	CreatePurchaseRefund(ctx context.Context, in *CreatePurchaseRefundRequest, opts ...grpc.CallOption) (*CreatePurchaseRefundResponse, error)
 	CreateTransaction(ctx context.Context, in *CreateTransactionRequest, opts ...grpc.CallOption) (*CreateTransactionResponse, error)
 	UpdateTransaction(ctx context.Context, in *UpdateTransactionRequest, opts ...grpc.CallOption) (*UpdateTransactionResponse, error)
 	DeleteTransaction(ctx context.Context, in *DeleteTransactionRequest, opts ...grpc.CallOption) (*DeleteTransactionResponse, error)
@@ -46,6 +50,26 @@ type transactionServiceClient struct {
 
 func NewTransactionServiceClient(cc grpc.ClientConnInterface) TransactionServiceClient {
 	return &transactionServiceClient{cc}
+}
+
+func (c *transactionServiceClient) SetTransactionSplit(ctx context.Context, in *SetTransactionSplitRequest, opts ...grpc.CallOption) (*SetTransactionSplitResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetTransactionSplitResponse)
+	err := c.cc.Invoke(ctx, TransactionService_SetTransactionSplit_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *transactionServiceClient) CreatePurchaseRefund(ctx context.Context, in *CreatePurchaseRefundRequest, opts ...grpc.CallOption) (*CreatePurchaseRefundResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreatePurchaseRefundResponse)
+	err := c.cc.Invoke(ctx, TransactionService_CreatePurchaseRefund_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *transactionServiceClient) CreateTransaction(ctx context.Context, in *CreateTransactionRequest, opts ...grpc.CallOption) (*CreateTransactionResponse, error) {
@@ -112,6 +136,8 @@ func (c *transactionServiceClient) GetTransactionsTotals(ctx context.Context, in
 // All implementations must embed UnimplementedTransactionServiceServer
 // for forward compatibility.
 type TransactionServiceServer interface {
+	SetTransactionSplit(context.Context, *SetTransactionSplitRequest) (*SetTransactionSplitResponse, error)
+	CreatePurchaseRefund(context.Context, *CreatePurchaseRefundRequest) (*CreatePurchaseRefundResponse, error)
 	CreateTransaction(context.Context, *CreateTransactionRequest) (*CreateTransactionResponse, error)
 	UpdateTransaction(context.Context, *UpdateTransactionRequest) (*UpdateTransactionResponse, error)
 	DeleteTransaction(context.Context, *DeleteTransactionRequest) (*DeleteTransactionResponse, error)
@@ -129,6 +155,12 @@ type TransactionServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedTransactionServiceServer struct{}
 
+func (UnimplementedTransactionServiceServer) SetTransactionSplit(context.Context, *SetTransactionSplitRequest) (*SetTransactionSplitResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetTransactionSplit not implemented")
+}
+func (UnimplementedTransactionServiceServer) CreatePurchaseRefund(context.Context, *CreatePurchaseRefundRequest) (*CreatePurchaseRefundResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreatePurchaseRefund not implemented")
+}
 func (UnimplementedTransactionServiceServer) CreateTransaction(context.Context, *CreateTransactionRequest) (*CreateTransactionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateTransaction not implemented")
 }
@@ -166,6 +198,42 @@ func RegisterTransactionServiceServer(s grpc.ServiceRegistrar, srv TransactionSe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&TransactionService_ServiceDesc, srv)
+}
+
+func _TransactionService_SetTransactionSplit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetTransactionSplitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TransactionServiceServer).SetTransactionSplit(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TransactionService_SetTransactionSplit_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TransactionServiceServer).SetTransactionSplit(ctx, req.(*SetTransactionSplitRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TransactionService_CreatePurchaseRefund_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreatePurchaseRefundRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TransactionServiceServer).CreatePurchaseRefund(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TransactionService_CreatePurchaseRefund_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TransactionServiceServer).CreatePurchaseRefund(ctx, req.(*CreatePurchaseRefundRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _TransactionService_CreateTransaction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -283,6 +351,14 @@ var TransactionService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "budget.v1.TransactionService",
 	HandlerType: (*TransactionServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "SetTransactionSplit",
+			Handler:    _TransactionService_SetTransactionSplit_Handler,
+		},
+		{
+			MethodName: "CreatePurchaseRefund",
+			Handler:    _TransactionService_CreatePurchaseRefund_Handler,
+		},
 		{
 			MethodName: "CreateTransaction",
 			Handler:    _TransactionService_CreateTransaction_Handler,

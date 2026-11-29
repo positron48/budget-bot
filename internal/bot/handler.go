@@ -3,6 +3,7 @@ package bot
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"strings"
@@ -32,6 +33,8 @@ type Handler struct {
 	matcher    *CategoryMatcher
 	nameMapper *CategoryNameMapper
 	txClient   grpcclient.TransactionClient
+	splitDB    *sql.DB
+	payments   *paymentHandler
 	accounts   grpcclient.AccountClient
 	prefs      repository.PreferencesRepository
 	report     grpcclient.ReportClient
@@ -160,6 +163,9 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 
+	if h.handleSplitAmount(ctx, update.Message) || h.handlePaymentAmount(ctx, update.Message) {
+		return
+	}
 	rec, _ := h.states.GetState(ctx, update.Message.From.ID)
 	if rec != nil {
 		switch rec.State {
@@ -386,7 +392,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 				tr(locale, "✅ Сохранено:", "✅ Saved:"),
 				txTypeLabel(string(parsed.Type), locale), amt, cur, parsed.Description, label, categoryDisplayName))
 			msg.Text += accountLine(locale, saved)
-			msg.ReplyMarkup = ui.CreatePostSelectionKeyboard(source, opID, locale)
+			msg.ReplyMarkup = ui.CreatePostSelectionKeyboard(source, opID, locale, parsed.Type == domain.TransactionExpense)
 			sent, _ := h.bot.Send(msg)
 			if h.opCtxs != nil && sent.MessageID != 0 {
 				_ = h.opCtxs.SetConfirmationMessageID(ctx, opID, sent.MessageID)
@@ -496,6 +502,14 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	data := cb.Data
+	if strings.HasPrefix(data, "sp:") {
+		h.handleSplitCallback(ctx, cb)
+		return
+	}
+	if strings.HasPrefix(data, "pay:") {
+		h.handlePaymentCallback(ctx, cb)
+		return
+	}
 	if strings.HasPrefix(data, "acct:") {
 		h.handleAccountCallback(ctx, cb)
 		return
@@ -624,15 +638,19 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 			tr(locale, "категория", "category"),
 			categoryName,
 		)+accountLine(locale, saved))
+		opID := uuid.NewString()
 		if h.opCtxs != nil {
-			opID, txID := uuid.NewString(), saved.GetId()
+			txID := saved.GetId()
 			op := &repository.OperationContext{OpID: opID, TelegramID: cb.From.ID, TenantID: sess.TenantID, TransactionID: &txID,
 				DescriptionOriginal: desc, CategoryIDSelected: &categoryID, CategoryNameSelected: &categoryName, SelectionSource: "manual", TxType: typeStr, AmountMinor: amountMinor, Currency: currency}
 			if err := h.opCtxs.Create(ctx, op); err == nil {
-				msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale)
+				msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
 			}
 		}
-		_, _ = h.bot.Send(msg)
+		sent, _ := h.bot.Send(msg)
+		if h.opCtxs != nil && sent.MessageID != 0 {
+			_ = h.opCtxs.SetConfirmationMessageID(ctx, opID, sent.MessageID)
+		}
 		metrics.IncTransactionsSaved("ok")
 		return
 	}
@@ -719,6 +737,8 @@ func (h *Handler) handleCommand(ctx context.Context, update tgbotapi.Update) {
 		h.handleCategories(ctx, update)
 	case "language":
 		h.handleLanguage(ctx, update)
+	case "payments":
+		h.showTodayPayments(ctx, update.Message)
 	case "accounts", "settings":
 		h.showAccountSettings(ctx, update.Message)
 	case "currency":
@@ -780,7 +800,7 @@ func (h *Handler) handleRememberCallback(ctx context.Context, cb *tgbotapi.Callb
 	metrics.IncMappingMutation("remember")
 	_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Запомнил", "Remembered")))
 	if cb.Message != nil {
-		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("mapping", opID, locale))
+		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense"))
 		_, _ = h.bot.Request(edit)
 		categoryName := ""
 		if op.CategoryNameSelected != nil {
@@ -789,7 +809,7 @@ func (h *Handler) handleRememberCallback(ctx context.Context, cb *tgbotapi.Callb
 			categoryName = *op.CategoryIDSelected
 		}
 		confirm := tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf(tr(locale, "Запомнил сопоставление: \"%s\" -> \"%s\".", "Saved mapping: \"%s\" -> \"%s\"."), strings.TrimSpace(op.DescriptionOriginal), categoryName))
-		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("mapping", opID, locale)
+		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense")
 		_, _ = h.bot.Send(confirm)
 	}
 }
@@ -812,7 +832,7 @@ func (h *Handler) handleForgetCallback(ctx context.Context, cb *tgbotapi.Callbac
 	metrics.IncMappingMutation("forget")
 	_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Забыл", "Forgotten")))
 	if cb.Message != nil {
-		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("manual", opID, locale))
+		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense"))
 		_, _ = h.bot.Request(edit)
 		categoryName := ""
 		if op.CategoryNameSelected != nil {
@@ -821,7 +841,7 @@ func (h *Handler) handleForgetCallback(ctx context.Context, cb *tgbotapi.Callbac
 			categoryName = *op.CategoryIDSelected
 		}
 		confirm := tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf(tr(locale, "Удалил сопоставление: \"%s\" -> \"%s\".", "Removed mapping: \"%s\" -> \"%s\"."), strings.TrimSpace(op.DescriptionOriginal), categoryName))
-		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale)
+		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
 		_, _ = h.bot.Send(confirm)
 	}
 }
@@ -976,8 +996,8 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 			categoryName,
 		)
 	}
-	msg := tgbotapi.NewMessage(cb.Message.Chat.ID, txt+accountLine(locale, saved))
-	msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale)
+	msg := tgbotapi.NewMessage(cb.Message.Chat.ID, h.receiptDetails(ctx, sess, saved, locale, txt))
+	msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
 	sent, _ := h.bot.Send(msg)
 	if sent.MessageID != 0 {
 		_ = h.opCtxs.SetConfirmationMessageID(ctx, opID, sent.MessageID)
@@ -1462,7 +1482,13 @@ func (h *Handler) handleRecent(ctx context.Context, update tgbotapi.Update) {
 		}
 		amt := float64(t.GetAmount().GetMinorUnits()) / 100.0
 		curr := t.GetAmount().GetCurrencyCode()
-		fmt.Fprintf(&b, "- %s%.2f %s %s\n", sign, amt, curr, t.GetComment())
+		label := t.GetComment()
+		if t.GetRefundOf() != "" {
+			sign = "+"
+			amt = -amt
+			label = tr(locale, "Возврат · ", "Refund · ") + label
+		}
+		fmt.Fprintf(&b, "- %s%.2f %s %s\n", sign, amt, curr, label)
 	}
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, b.String()))
 }
@@ -1519,6 +1545,8 @@ func (h *Handler) handleExport(ctx context.Context, update tgbotapi.Update) {
 		typ := "expense"
 		if t.GetType() == pb.TransactionType_TRANSACTION_TYPE_INCOME {
 			typ = "income"
+		} else if t.GetRefundOf() != "" {
+			typ = "refund"
 		}
 		amt := float64(t.GetAmount().GetMinorUnits()) / 100.0
 		curr := t.GetAmount().GetCurrencyCode()
@@ -1928,6 +1956,7 @@ func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) 
 • 🇷🇺 Русский
 • 🇺🇸 English
 
+/payments - Платежи на сегодня
 /accounts - Личные счета по умолчанию для каждой валюты
 
 /currency - Настройка валюты
@@ -1956,6 +1985,7 @@ func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) 
 
 /language - Choose interface language
 /currency - Choose default currency
+/payments - Payments due today
 /accounts - Set your default account for each currency
 /profile - Show user profile`
 	}
@@ -2001,3 +2031,5 @@ func (h *Handler) showAdminHelp(ctx context.Context, update tgbotapi.Update) {
 	msg.ReplyMarkup = kb
 	_, _ = h.bot.Send(msg)
 }
+
+func (h *Handler) WithReceiptSplits(db *sql.DB) { h.splitDB = db }

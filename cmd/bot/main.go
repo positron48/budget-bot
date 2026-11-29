@@ -91,7 +91,7 @@ func main() {
 	opCtxRepo := repository.NewSQLiteOperationContextRepository(dbConn)
 
 	// Wire OAuth clients
-	catClient, reportClient, tenantClient, txClient, oauthClient, authClient, accountClient := grpcwire.WireClients(log)
+	catClient, reportClient, tenantClient, txClient, oauthClient, authClient, accountClient, paymentClient := grpcwire.WireClients(log)
 
 	// Create OAuth manager
 	oauthManager := botpkg.NewOAuthManagerWithAuthClient(oauthClient, authClient, sessionRepo, log, cfg.OAuth.WebBaseURL)
@@ -118,6 +118,10 @@ func main() {
 			), true)
 		}
 	}
+
+	h.WithReceiptSplits(dbConn)
+	h.WithPayments(paymentClient, dbConn)
+	go h.RunPaymentReminders(ctx)
 
 	// Webhook mode vs long polling
 	if cfg.Telegram.WebhookEnable {

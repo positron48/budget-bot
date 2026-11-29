@@ -27,6 +27,7 @@ type CreateTransactionRequest struct {
 
 // TransactionClient exposes transaction operations.
 type TransactionClient interface {
+	SetSplit(ctx context.Context, tenant, token string, req *pb.SetTransactionSplitRequest) (*pb.Transaction, error)
 	CreateTransaction(ctx context.Context, req *CreateTransactionRequest, accessToken string) (*pb.Transaction, error)
 	UpdateTransactionCategory(ctx context.Context, tenant, txID, categoryID, accessToken string) (*pb.Transaction, error)
 	UpdateTransactionAccount(ctx context.Context, tenant, txID, accountID, accessToken string) (*pb.Transaction, error)
@@ -148,10 +149,7 @@ func (g *TransactionGRPCClient) ListRecent(ctx context.Context, tenantID string,
 		zap.Int("limit", limit),
 		zap.String("accessToken", accessToken[:int(math.Min(float64(len(accessToken)), 10))]+"..."))
 
-	_ = tenantID
-	if accessToken != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+accessToken)
-	}
+	ctx = budgetContext(ctx, tenantID, accessToken)
 	if limit <= 0 {
 		limit = 10
 	}
@@ -227,4 +225,12 @@ func mapType(t string) pb.TransactionType {
 	default:
 		return pb.TransactionType_TRANSACTION_TYPE_UNSPECIFIED
 	}
+}
+
+func (g *TransactionGRPCClient) SetSplit(ctx context.Context, tenant, token string, req *pb.SetTransactionSplitRequest) (*pb.Transaction, error) {
+	res, err := g.client.SetTransactionSplit(budgetContext(ctx, tenant, token), req)
+	return res.GetTransaction(), err
+}
+func (f *FakeTransactionClient) SetSplit(_ context.Context, _, _ string, _ *pb.SetTransactionSplitRequest) (*pb.Transaction, error) {
+	return nil, fmt.Errorf("split requires a connected budget")
 }

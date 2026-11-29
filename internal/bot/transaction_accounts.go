@@ -234,9 +234,10 @@ func (h *Handler) operationAccountCallback(ctx context.Context, cb *tg.CallbackQ
 	if op.CategoryIDSelected != nil && *op.CategoryIDSelected == category && op.CategoryNameSelected != nil {
 		category = *op.CategoryNameSelected
 	}
-	text := fmt.Sprintf("%s %.2f %s — %s\n%s: %s%s",
+	text := fmt.Sprintf("%s %.2f %s — %s\n%s: %s",
 		txTypeLabel(op.TxType, locale), float64(tx.GetAmount().GetMinorUnits())/100, tx.GetAmount().GetCurrencyCode(), tx.GetComment(),
-		tr(locale, "Категория", "Category"), category, accountLine(locale, tx))
-	_, err = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, id, text, ui.CreatePostSelectionKeyboard(op.SelectionSource, opID, locale)))
+		tr(locale, "Категория", "Category"), category)
+	text = h.receiptDetails(ctx, s, tx, locale, text)
+	_, err = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, id, text, ui.CreatePostSelectionKeyboard(op.SelectionSource, opID, locale, op.TxType == "expense")))
 	return err == nil
 }
