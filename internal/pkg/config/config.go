@@ -92,12 +92,13 @@ type OAuthConfig struct {
 
 // OpenRouterConfig holds LLM category suggestion settings.
 type OpenRouterConfig struct {
-	Enable      bool          `mapstructure:"enable"`
-	APIKey      string        `mapstructure:"api_key"`
-	Model       string        `mapstructure:"model"`
-	BaseURL     string        `mapstructure:"base_url"`
-	Timeout     time.Duration `mapstructure:"timeout"`
-	Socks5Proxy string        `mapstructure:"socks5_proxy"`
+	Enable       bool          `mapstructure:"enable"`
+	APIKey       string        `mapstructure:"api_key"`
+	Model        string        `mapstructure:"model"`
+	ReceiptModel string        `mapstructure:"receipt_model"`
+	BaseURL      string        `mapstructure:"base_url"`
+	Timeout      time.Duration `mapstructure:"timeout"`
+	Socks5Proxy  string        `mapstructure:"socks5_proxy"`
 }
 
 // Load loads configuration from configs/config.yaml and environment variables.
@@ -123,6 +124,7 @@ func Load() (*Config, error) {
 	v.SetDefault("server.address", ":8088")
 	v.SetDefault("oauth.web_base_url", "http://localhost:3000")
 	v.SetDefault("openrouter.enable", false)
+	v.SetDefault("openrouter.receipt_model", "google/gemini-3.1-flash-lite")
 	v.SetDefault("openrouter.base_url", "https://openrouter.ai/api/v1")
 	v.SetDefault("openrouter.timeout", "10s")
 	v.SetDefault("openrouter.socks5_proxy", "")
@@ -162,6 +164,7 @@ func Load() (*Config, error) {
 	_ = v.BindEnv("openrouter.enable", "OPENROUTER_ENABLE")
 	_ = v.BindEnv("openrouter.api_key", "OPENROUTER_API_KEY")
 	_ = v.BindEnv("openrouter.model", "OPENROUTER_MODEL")
+	_ = v.BindEnv("openrouter.receipt_model", "OPENROUTER_RECEIPT_MODEL")
 	_ = v.BindEnv("openrouter.base_url", "OPENROUTER_BASE_URL")
 	_ = v.BindEnv("openrouter.timeout", "OPENROUTER_TIMEOUT")
 	_ = v.BindEnv("openrouter.socks5_proxy", "OPENROUTER_SOCKS5_PROXY")

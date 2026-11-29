@@ -120,6 +120,10 @@ func main() {
 		}
 	}
 
+	if cfg.OpenRouter.Enable && cfg.OpenRouter.APIKey != "" && cfg.OpenRouter.ReceiptModel != "" {
+		receiptReader := llm.NewOpenRouterClientWithSocks5Proxy(cfg.OpenRouter.BaseURL, cfg.OpenRouter.APIKey, cfg.OpenRouter.ReceiptModel, max(cfg.OpenRouter.Timeout, 45*time.Second), cfg.OpenRouter.Socks5Proxy)
+		h.WithPhotoReceipts(dbConn, receiptReader, apiEndpoint)
+	}
 	h.WithReceiptSplits(dbConn)
 	h.WithPayments(paymentClient, dbConn)
 	go h.RunPaymentReminders(ctx)
@@ -204,6 +208,10 @@ func main() {
 			log.Info("shutting down")
 			return
 		case update := <-updates:
+			if update.Message != nil && len(update.Message.Photo) > 0 {
+				go h.HandleUpdate(ctx, update)
+				continue
+			}
 			h.HandleUpdate(ctx, update)
 		}
 	}

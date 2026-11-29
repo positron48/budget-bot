@@ -34,6 +34,7 @@ type Handler struct {
 	nameMapper *CategoryNameMapper
 	txClient   grpcclient.TransactionClient
 	splitDB    *sql.DB
+	photos     *photoReceipts
 	payments   *paymentHandler
 	accounts   grpcclient.AccountClient
 	prefs      repository.PreferencesRepository
@@ -163,6 +164,13 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 
+	if h.handleReceiptCorrection(ctx, update.Message) {
+		return
+	}
+	if len(update.Message.Photo) > 0 {
+		h.handleReceiptPhoto(ctx, update.Message)
+		return
+	}
 	if h.handleSplitAmount(ctx, update.Message) || h.handlePaymentAmount(ctx, update.Message) {
 		return
 	}
@@ -502,6 +510,10 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	data := cb.Data
+	if strings.HasPrefix(data, "rc:") {
+		h.handlePhotoCallback(ctx, cb)
+		return
+	}
 	if strings.HasPrefix(data, "sp:") {
 		h.handleSplitCallback(ctx, cb)
 		return
@@ -1803,7 +1815,9 @@ func (h *Handler) showTransactionsHelp(ctx context.Context, update tgbotapi.Upda
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	text := `💰 *Добавление транзакций*
 
-Бот автоматически распознает сообщения в формате транзакций.
+Пришлите фото одного чека в личный чат. OpenRouter распознает сумму, валюту и категории. Проверьте черновик и нажмите «Сохранить».
+
+Текстовые операции:
 
 *Формат:* ` + "`[дата] [+]сумма[валюта] описание`" + `
 
@@ -1831,7 +1845,9 @@ func (h *Handler) showTransactionsHelp(ctx context.Context, update tgbotapi.Upda
 	if locale == "en" {
 		text = `💰 *Adding transactions*
 
-Bot parses transaction messages automatically.
+Send one receipt photo in private chat. OpenRouter reads the amount, currency and categories. Review the draft and tap Save.
+
+Text transactions:
 
 *Format:* ` + "`[date] [+]amount[currency] description`" + `
 
