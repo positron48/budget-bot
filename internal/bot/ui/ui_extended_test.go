@@ -131,21 +131,21 @@ func TestCreateCurrencyKeyboard_Structure(t *testing.T) {
 }
 
 func TestCreateMainMenuKeyboard_Structure(t *testing.T) {
-	// Test CreateMainMenuKeyboard structure
-	keyboard := CreateMainMenuKeyboard()
-	assert.NotNil(t, keyboard)
-	assert.IsType(t, tgbotapi.ReplyKeyboardMarkup{}, keyboard)
-	assert.Len(t, keyboard.Keyboard, 2)
-	assert.Len(t, keyboard.Keyboard[0], 3)
-	assert.Len(t, keyboard.Keyboard[1], 3)
-
-	// Check button texts
-	assert.Equal(t, "/stats", keyboard.Keyboard[0][0].Text)
-	assert.Equal(t, "/recent", keyboard.Keyboard[0][1].Text)
-	assert.Equal(t, "/top_categories", keyboard.Keyboard[0][2].Text)
-	assert.Equal(t, "/categories", keyboard.Keyboard[1][0].Text)
-	assert.Equal(t, "/profile", keyboard.Keyboard[1][1].Text)
-	assert.Equal(t, "/help", keyboard.Keyboard[1][2].Text)
+	for _, locale := range []string{"ru", "en"} {
+		keyboard := CreateMainMenuKeyboard(locale)
+		assert.True(t, keyboard.ResizeKeyboard)
+		var commands [][]string
+		for _, row := range keyboard.Keyboard {
+			var items []string
+			for _, b := range row {
+				assert.NotContains(t, b.Text, "/")
+				items = append(items, MainMenuCommand(b.Text))
+			}
+			commands = append(commands, items)
+		}
+		assert.Equal(t, [][]string{{"assets", "recent"}, {"payments", "stats"}, {"settings"}}, commands)
+		assert.Empty(t, MainMenuCommand("100 "+keyboard.Keyboard[0][0].Text))
+	}
 }
 
 func TestCreateHelpKeyboard_Structure(t *testing.T) {
@@ -158,13 +158,8 @@ func TestCreateHelpKeyboard_Structure(t *testing.T) {
 	assert.Len(t, keyboard.InlineKeyboard[1], 2)
 	assert.Len(t, keyboard.InlineKeyboard[2], 2)
 
-	// Check button texts
-	assert.Contains(t, keyboard.InlineKeyboard[0][0].Text, "Аутентификация")
-	assert.Contains(t, keyboard.InlineKeyboard[0][1].Text, "Транзакции")
-	assert.Contains(t, keyboard.InlineKeyboard[1][0].Text, "Категории")
-	assert.Contains(t, keyboard.InlineKeyboard[1][1].Text, "Статистика")
-	assert.Contains(t, keyboard.InlineKeyboard[2][0].Text, "Настройки")
-	assert.Contains(t, keyboard.InlineKeyboard[2][1].Text, "Админ")
+	assert.Equal(t, "Assets", CreateHelpKeyboard("en").InlineKeyboard[0][1].Text)
+	assert.Equal(t, "Накопления", keyboard.InlineKeyboard[0][1].Text)
 }
 
 func TestCreateBackToHelpKeyboard_Structure(t *testing.T) {

@@ -36,7 +36,7 @@ func TestCreateTenantKeyboard(t *testing.T) {
 }
 
 func TestCreateMainMenuKeyboard(t *testing.T) {
-	kb := CreateMainMenuKeyboard()
+	kb := CreateMainMenuKeyboard("ru")
 	if len(kb.Keyboard) == 0 {
 		t.Fatalf("main menu empty")
 	}
@@ -54,7 +54,7 @@ func TestCreateHelpKeyboard(t *testing.T) {
 	}
 
 	// Check button texts
-	expectedButtons := []string{"🔐 Аутентификация", "💰 Транзакции", "🏷️ Категории", "📊 Статистика", "⚙️ Настройки", "👨‍💼 Админ"}
+	expectedButtons := []string{"Операции и чеки", "Накопления", "Платежи", "Отчёты", "Категории", "Вход и настройки"}
 	buttonIndex := 0
 
 	for _, row := range kb.InlineKeyboard {
@@ -74,12 +74,12 @@ func TestCreateHelpKeyboard_CallbackData(t *testing.T) {
 	kb := CreateHelpKeyboard("ru")
 
 	expectedCallbacks := []string{
-		"help:auth",
 		"help:transactions",
-		"help:categories",
+		"help:assets",
+		"help:payments",
 		"help:stats",
+		"help:categories",
 		"help:settings",
-		"help:admin",
 	}
 
 	callbackIndex := 0

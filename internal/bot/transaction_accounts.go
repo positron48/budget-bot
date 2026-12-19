@@ -50,7 +50,7 @@ func accountSettingsMenu(locale, scope string, options []*pb.TransactionAccountO
 	if len(currencies) == 0 {
 		title += "\n" + tr(locale, "Добавьте денежный счёт с начальным остатком в веб-бюджете.", "Add an account with an opening balance in the web app.")
 	}
-	return title, tg.NewInlineKeyboardMarkup(rows...)
+	return title, tg.NewInlineKeyboardMarkup(append(rows, settingsBack(locale))...)
 }
 
 func accountChoices(locale, currency, prefix, selected string, options []*pb.TransactionAccountOption) [][]tg.InlineKeyboardButton {
@@ -74,29 +74,6 @@ func accountChoices(locale, currency, prefix, selected string, options []*pb.Tra
 		label = "✓ " + label
 	}
 	return append(rows, tg.NewInlineKeyboardRow(tg.NewInlineKeyboardButtonData(label, prefix+"-")))
-}
-
-func (h *Handler) showAccountSettings(ctx context.Context, message *tg.Message) {
-	locale := h.userLocale(ctx, message.From.ID)
-	s, ok := h.getSessionWithErrorHandling(ctx, message.Chat.ID, message.From.ID)
-	if !ok || s == nil {
-		return
-	}
-	if h.accounts == nil {
-		_, _ = h.bot.Send(tg.NewMessage(message.Chat.ID, tr(locale, "Счета недоступны", "Accounts unavailable")))
-		return
-	}
-	options, err := h.accounts.List(ctx, s.TenantID, s.AccessToken)
-	if err != nil {
-		_, _ = h.bot.Send(tg.NewMessage(message.Chat.ID, tr(locale, "Не удалось загрузить счета", "Could not load accounts")))
-		return
-	}
-	title, kb := accountSettingsMenu(locale, accountScope(s, message.From.ID), options)
-	msg := tg.NewMessage(message.Chat.ID, title)
-	if len(kb.InlineKeyboard) > 0 {
-		msg.ReplyMarkup = kb
-	}
-	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleAccountCallback(ctx context.Context, cb *tg.CallbackQuery) {

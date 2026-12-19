@@ -16,6 +16,7 @@ import (
 	_ "time/tzdata" // Use embedded zones for payment reminders when system tzdata is unavailable.
 
 	botpkg "budget-bot/internal/bot"
+	"budget-bot/internal/bot/ui"
 	"budget-bot/internal/llm"
 	"budget-bot/internal/pkg/config"
 	"budget-bot/internal/pkg/db"
@@ -127,6 +128,13 @@ func main() {
 	h.WithReceiptDB(dbConn)
 	h.WithPayments(paymentClient, dbConn)
 	go h.RunPaymentReminders(ctx)
+	go func() {
+		for _, locale := range []string{"", "ru", "en"} {
+			if _, err := bot.Request(ui.PrivateCommands(locale)); err != nil {
+				log.Warn("failed to register private chat commands", zap.String("locale", locale), zap.Error(err))
+			}
+		}
+	}()
 
 	// Webhook mode vs long polling
 	if cfg.Telegram.WebhookEnable {

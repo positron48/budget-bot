@@ -22,6 +22,10 @@ type accountFixture struct {
 	saved   map[string]*pb.Transaction
 }
 
+func (f *accountFixture) ListAssetAccounts(context.Context, string, string) ([]*pb.AssetAccount, error) {
+	panic("unexpected balance request")
+}
+
 func (f *accountFixture) List(context.Context, string, string) ([]*pb.TransactionAccountOption, error) {
 	return f.options, nil
 }

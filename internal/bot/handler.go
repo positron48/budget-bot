@@ -164,6 +164,11 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 
+	if command := ui.MainMenuCommand(update.Message.Text); command != "" && privateChat(update.Message.Chat, update.Message.From) {
+		h.dispatchCommand(ctx, update, command)
+		return
+	}
+
 	if h.handleAmountEditReply(ctx, update.Message) || h.handleReceiptCorrection(ctx, update.Message) {
 		return
 	}
@@ -510,6 +515,14 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	data := cb.Data
+	if strings.HasPrefix(data, "assets:") {
+		h.handleAssetCallback(ctx, cb)
+		return
+	}
+	if strings.HasPrefix(data, "menu:") || strings.HasPrefix(data, "help:") {
+		h.handleMenuCallback(ctx, cb)
+		return
+	}
 	if strings.HasPrefix(data, "edit:") {
 		h.handleAmountEditCallback(ctx, cb)
 		return
@@ -670,74 +683,18 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 		metrics.IncTransactionsSaved("ok")
 		return
 	}
-	if strings.HasPrefix(data, "lang:") {
-		lang := strings.TrimPrefix(data, "lang:")
-		if h.prefs != nil {
-			// preserve currency
-			var cur string
-			if pref, err := h.prefs.GetPreferences(ctx, cb.From.ID); err == nil && pref != nil {
-				cur = pref.DefaultCurrency
-			}
-			_ = h.prefs.SavePreferences(ctx, &repository.UserPreferences{TelegramID: cb.From.ID, Language: lang, DefaultCurrency: cur})
-		}
-		locale := h.userLocale(ctx, cb.From.ID)
-		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Язык: ", "Language: ")+lang))
-		_, _ = h.bot.Send(tgbotapi.NewMessage(cb.Message.Chat.ID, tr(locale, "Язык обновлён", "Language updated")))
-		return
-	}
-	if strings.HasPrefix(data, "cur:") {
-		cur := strings.TrimPrefix(data, "cur:")
-		if h.prefs != nil {
-			var lang string
-			if pref, err := h.prefs.GetPreferences(ctx, cb.From.ID); err == nil && pref != nil {
-				lang = pref.Language
-			}
-			_ = h.prefs.SavePreferences(ctx, &repository.UserPreferences{TelegramID: cb.From.ID, Language: lang, DefaultCurrency: cur})
-		}
-		locale := h.userLocale(ctx, cb.From.ID)
-		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Валюта: ", "Currency: ")+cur))
-		_, _ = h.bot.Send(tgbotapi.NewMessage(cb.Message.Chat.ID, tr(locale, "Валюта по умолчанию обновлена", "Default currency updated")))
-		return
-	}
-	if strings.HasPrefix(data, "tenant:") {
-		locale := h.userLocale(ctx, cb.From.ID)
-		tenantID := strings.TrimPrefix(data, "tenant:")
-		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Организация выбрана", "Tenant selected")))
-		if err := h.auth.sessionRepo.UpdateTenantID(ctx, cb.From.ID, tenantID); err == nil {
-			_, _ = h.bot.Send(tgbotapi.NewMessage(cb.Message.Chat.ID, tr(locale, "Организация переключена", "Tenant switched")))
-			return
-		}
-		_, _ = h.bot.Send(tgbotapi.NewMessage(cb.Message.Chat.ID, tr(locale, "Не удалось переключить организацию", "Failed to switch tenant")))
-		return
-	}
-	if strings.HasPrefix(data, "help:") {
-		locale := h.userLocale(ctx, cb.From.ID)
-		helpSection := strings.TrimPrefix(data, "help:")
-		_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Раздел справки", "Help section")))
-
-		// Create proper message with command entities
-		messageText := "/help " + helpSection
-		message := &tgbotapi.Message{
-			Chat: cb.Message.Chat,
-			From: cb.From,
-			Text: messageText,
-			Entities: []tgbotapi.MessageEntity{
-				{
-					Type:   "bot_command",
-					Offset: 0,
-					Length: 5, // "/help"
-				},
-			},
-		}
-
-		h.handleHelp(ctx, tgbotapi.Update{Message: message})
-		return
+	if strings.HasPrefix(data, "lang:") || strings.HasPrefix(data, "cur:") || strings.HasPrefix(data, "tenant:") {
+		h.handleSettingChoice(ctx, cb)
 	}
 }
 
 func (h *Handler) handleCommand(ctx context.Context, update tgbotapi.Update) {
-	switch update.Message.Command() {
-	case "start":
+	h.dispatchCommand(ctx, update, update.Message.Command())
+}
+
+func (h *Handler) dispatchCommand(ctx context.Context, update tgbotapi.Update, command string) {
+	switch command {
+	case "start", "menu":
 		h.handleStart(ctx, update)
 	case "login":
 		h.startLogin(ctx, update)
@@ -749,16 +706,17 @@ func (h *Handler) handleCommand(ctx context.Context, update tgbotapi.Update) {
 		h.handleMap(ctx, update)
 	case "unmap":
 		h.handleUnmap(ctx, update)
-	case "categories":
-		h.handleCategories(ctx, update)
-	case "language":
-		h.handleLanguage(ctx, update)
+	case "assets":
+		h.showAssets(ctx, update.Message)
 	case "payments":
 		h.showTodayPayments(ctx, update.Message)
-	case "accounts", "settings":
-		h.showAccountSettings(ctx, update.Message)
-	case "currency":
-		h.handleCurrency(ctx, update)
+	case "settings", "accounts", "categories", "language", "currency", "switch_tenant":
+		m := update.Message
+		if command == "categories" || command == "language" || command == "currency" || privateChat(m.Chat, m.From) {
+			h.showMenuPage(ctx, m.From.ID, m.Chat.ID, 0, command)
+		} else {
+			_, _ = h.bot.Send(tgbotapi.NewMessage(m.Chat.ID, tr(h.userLocale(ctx, m.From.ID), "Откройте настройки в личном чате.", "Open settings in a private chat.")))
+		}
 	case "stats":
 		h.handleStats(ctx, update)
 	case "top_categories":
@@ -773,12 +731,11 @@ func (h *Handler) handleCommand(ctx context.Context, update tgbotapi.Update) {
 		h.handleRenameCategory(ctx, update)
 	case "delete_category":
 		h.handleDeleteCategory(ctx, update)
-	case "switch_tenant":
-		h.handleSwitchTenant(ctx, update)
 	case "profile":
 		h.handleProfile(ctx, update)
 	case "help":
-		h.handleHelp(ctx, update)
+		m := update.Message
+		h.showMenuPage(ctx, m.From.ID, m.Chat.ID, 0, "help:"+strings.TrimSpace(m.CommandArguments()))
 	case "cancel":
 		h.handleCancel(ctx, update)
 	default:
@@ -1022,58 +979,10 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 	_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Готово", "Done")))
 }
 
-func (h *Handler) handleSwitchTenant(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	sess, err := h.auth.GetSession(ctx, update.Message.From.ID)
-	if err != nil {
-		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Сначала выполните вход: /login", "Please login first: /login")))
-		return
-	}
-	list, err := h.tenants.ListTenants(ctx, sess.AccessToken)
-	if err != nil || len(list) == 0 {
-		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Не удалось получить организации", "Failed to load tenants")))
-		return
-	}
-	kb := ui.CreateTenantKeyboard(list)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Выберите организацию", "Choose a tenant"))
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
 func (h *Handler) handleCancel(ctx context.Context, update tgbotapi.Update) {
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	_ = h.states.ClearState(ctx, update.Message.From.ID)
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Текущая операция отменена", "Current operation canceled")))
-}
-
-func (h *Handler) handleStart(ctx context.Context, update tgbotapi.Update) {
-	// Greet and show basic commands
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := "Привет! Я бот учёта бюджета.\n\n" +
-		"/login — вход через OAuth\n" +
-		"/logout — выход\n" +
-		"/help — подробная справка\n\n" +
-		"Отправьте сумму и описание для добавления транзакции, например:\n" +
-		"1000 продукты\n" +
-		"+50000 зарплата"
-	if locale == "en" {
-		text = "Hi! I am a budget tracking bot.\n\n" +
-			"/login — OAuth login\n" +
-			"/logout — logout\n" +
-			"/help — detailed help\n\n" +
-			"Send amount and description to add transaction, for example:\n" +
-			"1000 groceries\n" +
-			"+50000 salary"
-	}
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-
-	menu := ui.CreateMainMenuKeyboard()
-	msg.ReplyMarkup = menu
-
-	_, err := h.bot.Send(msg)
-	if err != nil {
-		h.logger.Error("failed to send start message", zap.Error(err))
-	}
 }
 
 func (h *Handler) startLogin(ctx context.Context, update tgbotapi.Update) {
@@ -1158,14 +1067,19 @@ func (h *Handler) handleOAuthCode(ctx context.Context, update tgbotapi.Update) {
 	}
 
 	_ = h.states.ClearState(ctx, update.Message.From.ID)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы успешно авторизованы через OAuth!", "OAuth login successful!"))
+	if privateChat(update.Message.Chat, update.Message.From) {
+		h.sendMainMenu(update.Message.Chat.ID, locale)
+		return
+	}
+	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы вошли в бюджет.", "Signed in."))
 	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleLogout(ctx context.Context, update tgbotapi.Update) {
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	_ = h.auth.Logout(ctx, update.Message.From.ID)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы вышли из системы", "You are logged out"))
+	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы вышли из бюджета. Войти снова — /login", "Signed out. Sign in again with /login"))
+	msg.ReplyMarkup = tgbotapi.NewRemoveKeyboard(false)
 	_, _ = h.bot.Send(msg)
 }
 
@@ -1305,41 +1219,6 @@ func (h *Handler) handleUnmap(ctx context.Context, update tgbotapi.Update) {
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Сопоставление удалено", "Mapping removed")))
 }
 
-func (h *Handler) handleCategories(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	sess, err := h.auth.GetSession(ctx, update.Message.From.ID)
-	if err != nil {
-		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Сначала выполните вход: /login", "Please login first: /login")))
-		return
-	}
-	// Default to expense categories for /categories command
-	list, err := h.categories.ListCategories(ctx, sess.TenantID, sess.AccessToken, domain.TransactionExpense, locale)
-	if err != nil {
-		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Не удалось получить категории", "Failed to load categories")))
-		return
-	}
-	kb := ui.CreateCategoryKeyboard(list)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Выберите категорию", "Choose category"))
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) handleLanguage(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	kb := ui.CreateLanguageKeyboard()
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Выберите язык интерфейса", "Choose interface language"))
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) handleCurrency(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	kb := ui.CreateCurrencyKeyboard()
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Выберите валюту по умолчанию", "Choose default currency"))
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
 func (h *Handler) handleStats(ctx context.Context, update tgbotapi.Update) {
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	h.logger.Debug("handleStats called",
@@ -1354,10 +1233,6 @@ func (h *Handler) handleStats(ctx context.Context, update tgbotapi.Update) {
 		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Сначала выполните вход: /login", "Please login first: /login")))
 		return
 	}
-
-	h.logger.Debug("handleStats: session found",
-		zap.String("tenantID", sess.TenantID),
-		zap.String("accessToken", sess.AccessToken[:10]+"..."))
 
 	// Current month (overridden by optional arg)
 	now := time.Now()
@@ -1384,7 +1259,7 @@ func (h *Handler) handleStats(ctx context.Context, update tgbotapi.Update) {
 		zap.Time("from", from),
 		zap.Time("to", to))
 
-	st, err := h.report.GetStats(ctx, sess.TenantID, from, to, sess.AccessToken)
+	st, err := h.report.GetStats(ctx, sess.TenantID, from, to, sess.AccessToken, locale)
 	if err != nil {
 		h.logger.Error("handleStats: GetStats failed",
 			zap.String("tenantID", sess.TenantID),
@@ -1401,8 +1276,12 @@ func (h *Handler) handleStats(ctx context.Context, update tgbotapi.Update) {
 		zap.Int64("totalExpense", st.TotalExpense),
 		zap.String("currency", st.Currency))
 
-	text := h.fmt.FormatStats(st)
-	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, text))
+	msg := tgbotapi.NewMessage(update.Message.Chat.ID, h.fmt.FormatStats(st, locale))
+	if privateChat(update.Message.Chat, update.Message.From) && update.Message.IsCommand() {
+		// An old /stats keyboard button doubles as an upgrade path.
+		msg.ReplyMarkup = ui.CreateMainMenuKeyboard(locale)
+	}
+	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleTopCategories(ctx context.Context, update tgbotapi.Update) {
@@ -1447,7 +1326,7 @@ func (h *Handler) handleTopCategories(ctx context.Context, update tgbotapi.Updat
 			}
 		}
 	}
-	items, err := h.report.TopCategories(ctx, sess.TenantID, from, to, limit, sess.AccessToken)
+	items, err := h.report.TopCategories(ctx, sess.TenantID, from, to, limit, sess.AccessToken, locale)
 	if err != nil {
 		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Не удалось получить топ категорий", "Failed to load top categories")))
 		return
@@ -1459,7 +1338,7 @@ func (h *Handler) handleTopCategories(ctx context.Context, update tgbotapi.Updat
 	var b strings.Builder
 	b.WriteString(tr(locale, "Топ категорий:\n", "Top categories:\n"))
 	for i, it := range items {
-		fmt.Fprintf(&b, "%d) %s — %.2f %s\n", i+1, it.Name, float64(it.SumMinor)/100.0, it.Currency)
+		fmt.Fprintf(&b, "%d) %s — %s\n", i+1, it.Name, ui.Money(it.SumMinor, it.Currency, locale))
 	}
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, b.String()))
 }
@@ -1486,36 +1365,47 @@ func (h *Handler) handleRecent(ctx context.Context, update tgbotapi.Update) {
 		return
 	}
 	if len(txs) == 0 {
-		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Нет данных", "No data")))
+		_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "В этом бюджете пока нет операций.", "No transactions in this budget yet.")))
 		return
 	}
-	var rows [][]tgbotapi.InlineKeyboardButton
-	var b strings.Builder
-	b.WriteString(tr(locale, "Последние транзакции:\n", "Recent transactions:\n"))
-	for _, t := range txs {
-		sign := "-"
-		if t.GetType() == pb.TransactionType_TRANSACTION_TYPE_INCOME {
-			sign = "+"
+	// Numbered shortcuts keep the edit actions beside the list without repeating each transaction.
+	for start := 0; start < len(txs); start += 10 {
+		var rows [][]tgbotapi.InlineKeyboardButton
+		var b strings.Builder
+		b.WriteString(tr(locale, "Последние операции", "Recent transactions"))
+		for i, t := range txs[start:min(start+10, len(txs))] {
+			number := start + i + 1
+			sign := "−"
+			if t.GetType() == pb.TransactionType_TRANSACTION_TYPE_INCOME || t.GetRefundOf() != "" {
+				sign = "+"
+			}
+			amount := ui.Money(t.GetAmount().GetMinorUnits(), t.GetAmount().GetCurrencyCode(), locale)
+			label := strings.Join(strings.Fields(t.GetComment()), " ")
+			if t.GetRefundOf() != "" {
+				label = tr(locale, "Возврат · ", "Refund · ") + label
+			}
+			if runes := []rune(label); len(runes) > 120 {
+				label = string(runes[:120]) + "…"
+			}
+			fmt.Fprintf(&b, "\n%d. %s%s  %s", number, sign, strings.TrimPrefix(amount, "-"), label)
+			if privateChat(update.Message.Chat, update.Message.From) && editableAmount(sess, t) {
+				if len(rows) == 0 || len(rows[len(rows)-1]) == 5 {
+					rows = append(rows, tgbotapi.NewInlineKeyboardRow())
+				}
+				button := tgbotapi.NewInlineKeyboardButtonData(fmt.Sprintf("✎ %d", number), "edit:recent:"+t.Id)
+				rows[len(rows)-1] = append(rows[len(rows)-1], button)
+			}
 		}
-		amt := float64(t.GetAmount().GetMinorUnits()) / 100.0
-		curr := t.GetAmount().GetCurrencyCode()
-		label := t.GetComment()
-		if t.GetRefundOf() != "" {
-			sign = "+"
-			amt = -amt
-			label = tr(locale, "Возврат · ", "Refund · ") + label
+		msg := tgbotapi.NewMessage(update.Message.Chat.ID, b.String())
+		if len(rows) > 0 {
+			msg.Text += tr(locale, "\n\nЧтобы исправить сумму, выберите номер операции.", "\n\nChoose a number to edit the amount.")
+			msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(rows...)
 		}
-		fmt.Fprintf(&b, "- %s%.2f %s %s\n", sign, amt, curr, label)
-		if update.Message.Chat.ID == update.Message.From.ID && editableAmount(sess, t) {
-			title := tr(locale, "Исправить", "Edit") + " · " + displayPaymentAmount(t.Amount.MinorUnits, curr) + " " + label
-			rows = append(rows, tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(title, "edit:recent:"+t.Id)))
+		if _, err := h.bot.Send(msg); err != nil {
+			h.logger.Warn("failed to send recent transactions", zap.Error(err))
+			return
 		}
 	}
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, b.String())
-	if len(rows) > 0 {
-		msg.ReplyMarkup = tgbotapi.NewInlineKeyboardMarkup(rows...)
-	}
-	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleExport(ctx context.Context, update tgbotapi.Update) {
@@ -1675,390 +1565,6 @@ func (h *Handler) handleDeleteCategory(ctx context.Context, update tgbotapi.Upda
 		return
 	}
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Категория удалена", "Category deleted")))
-}
-
-func (h *Handler) handleHelp(ctx context.Context, update tgbotapi.Update) {
-	args := strings.TrimSpace(update.Message.CommandArguments())
-
-	h.logger.Debug("Help command called",
-		zap.String("text", update.Message.Text),
-		zap.String("args", args),
-		zap.Int("entities_count", len(update.Message.Entities)))
-
-	switch args {
-	case "auth", "аутентификация":
-		h.showAuthHelp(ctx, update)
-	case "transactions", "транзакции":
-		h.showTransactionsHelp(ctx, update)
-	case "categories", "категории":
-		h.showCategoriesHelp(ctx, update)
-	case "stats", "статистика":
-		h.showStatsHelp(ctx, update)
-	case "settings", "настройки":
-		h.showSettingsHelp(ctx, update)
-	case "admin", "админ":
-		h.showAdminHelp(ctx, update)
-	default:
-		h.showMainHelp(ctx, update)
-	}
-}
-
-func (h *Handler) showMainHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := "🤖 *Справка по командам бота*\n\n" +
-		"Выберите раздел для получения подробной информации:\n\n" +
-		"🔐 *Аутентификация* - `/help auth`\n" +
-		"Вход, регистрация, управление профилем\n\n" +
-		"💰 *Транзакции* - `/help transactions`\n" +
-		"Добавление транзакций, форматы сообщений\n\n" +
-		"🏷️ *Категории* - `/help categories`\n" +
-		"Управление категориями и маппингами\n\n" +
-		"📊 *Статистика* - `/help stats`\n" +
-		"Отчеты и аналитика\n\n" +
-		"⚙️ *Настройки* - `/help settings`\n" +
-		"Язык, валюта, профиль\n\n" +
-		"👨‍💼 *Админ* - `/help admin`\n" +
-		"Управление категориями (только в сборке withgrpc)\n\n" +
-		"💡 *Быстрый старт:*\n" +
-		"1. /start - Начало работы\n" +
-		"2. /login - Вход в систему\n" +
-		"3. Отправьте транзакцию: \"1000 продукты\""
-	if locale == "en" {
-		text = "🤖 *Bot Commands Help*\n\n" +
-			"Choose a section for details:\n\n" +
-			"🔐 *Authentication* - `/help auth`\n" +
-			"Login, registration, profile management\n\n" +
-			"💰 *Transactions* - `/help transactions`\n" +
-			"Add transactions, message formats\n\n" +
-			"🏷️ *Categories* - `/help categories`\n" +
-			"Categories and mappings\n\n" +
-			"📊 *Statistics* - `/help stats`\n" +
-			"Reports and analytics\n\n" +
-			"⚙️ *Settings* - `/help settings`\n" +
-			"Language, currency, profile\n\n" +
-			"👨‍💼 *Admin* - `/help admin`\n" +
-			"Category management (withgrpc build)\n\n" +
-			"💡 *Quick start:*\n" +
-			"1. /start\n" +
-			"2. /login\n" +
-			"3. Send transaction: \"1000 groceries\""
-	}
-
-	kb := ui.CreateHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) showAuthHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	h.logger.Debug("showAuthHelp called",
-		zap.Int64("chatID", update.Message.Chat.ID),
-		zap.Int64("userID", update.Message.From.ID))
-
-	text := `🔐 *Аутентификация и профиль*
-
-/start - Начало работы
-Приветственное сообщение с главным меню
-
-/login - Вход в систему
-Запускает OAuth аутентификацию через email
-
-/register - Регистрация
-Создание нового аккаунта через OAuth
-
-/logout - Выход из системы
-Завершение текущей сессии
-
-/profile - Профиль пользователя
-Информация о пользователе, настройки
-
-/switch\\_tenant - Переключение организации
-Выбор организации для работы
-
-💡 *Для начала работы:*
-1\\. /start
-2\\. /login
-3\\. Следуйте инструкциям для авторизации`
-	if locale == "en" {
-		text = `🔐 *Authentication and profile*
-
-/start - Start
-Welcome message with main menu
-
-/login - Login
-Starts OAuth email flow
-
-/register - Register
-Create account via OAuth
-
-/logout - Logout
-Ends current session
-
-/profile - Profile
-User info and settings
-
-/switch\_tenant - Switch tenant
-Choose organization
-
-💡 *Getting started:*
-1\. /start
-2\. /login
-3\. Follow authorization instructions`
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-
-	_, err := h.bot.Send(msg)
-	if err != nil {
-		h.logger.Error("failed to send auth help message",
-			zap.Int64("chatID", update.Message.Chat.ID),
-			zap.Error(err))
-	} else {
-		h.logger.Debug("auth help message sent successfully",
-			zap.Int64("chatID", update.Message.Chat.ID))
-	}
-}
-
-func (h *Handler) showTransactionsHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := `💰 *Добавление транзакций*
-
-Пришлите фото одного чека в личный чат. OpenRouter распознает сумму, валюту и категории. Проверьте черновик и нажмите «Сохранить».
-
-Текстовые операции:
-
-*Формат:* ` + "`[дата] [+]сумма[валюта] описание`" + `
-
-*Примеры:*
-• ` + "`1000 продукты`" + ` - Расход 1000 в валюте по умолчанию
-• ` + "`+50000 зарплата`" + ` - Доход 50000
-• ` + "`01.12 5000 подарок`" + ` - Расход с датой
-• ` + "`вчера 100 кофе`" + ` - Расход за вчера
-• ` + "`1000₽ продукты`" + ` - Расход в рублях
-• ` + "`+50000$ зарплата`" + ` - Доход в долларах
-
-*Поддерживаемые даты:*
-• ` + "`сегодня`" + `, ` + "`вчера`" + `, ` + "`позавчера`" + `
-• ` + "`DD.MM.YYYY`" + ` (например, ` + "`15.12.2023`" + `)
-• ` + "`DD.MM`" + ` (например, ` + "`15.12`" + ` - текущий год)
-
-*Поддерживаемые валюты:*
-• Символы: ₽, $, €, £, ¥
-• Коды: RUB, USD, EUR, GBP, JPY
-
-*Процесс добавления:*
-1. Отправьте транзакцию в нужном формате
-2. Если категория не найдена автоматически, выберите из списка
-3. Транзакция сохраняется автоматически`
-	if locale == "en" {
-		text = `💰 *Adding transactions*
-
-Send one receipt photo in private chat. OpenRouter reads the amount, currency and categories. Review the draft and tap Save.
-
-Text transactions:
-
-*Format:* ` + "`[date] [+]amount[currency] description`" + `
-
-*Examples:*
-• ` + "`1000 groceries`" + ` - Expense in default currency
-• ` + "`+50000 salary`" + ` - Income
-• ` + "`01.12 5000 gift`" + ` - Expense with date
-• ` + "`yesterday 100 coffee`" + ` - Expense for yesterday
-
-*Flow:*
-1. Send transaction text
-2. If category is unknown, choose manually
-3. Transaction is saved automatically`
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) showCategoriesHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := "🏷️ *Управление категориями*\n\n" +
-		"/categories - Список категорий\n" +
-		"Показывает доступные категории для выбора\n\n" +
-		"`/map слово = название_категории` - Добавить сопоставление\n" +
-		"Создает связь между словом и категорией для автоматической категоризации\n\n" +
-		"*Примеры маппингов:*\n" +
-		"• `/map кофе = Питание`\n" +
-		"• `/map такси = Транспорт`\n" +
-		"• `/map продукты = Продукты`\n\n" +
-		"`/map слово` - Показать сопоставление\n" +
-		"Показывает текущее сопоставление для слова\n\n" +
-		"`/map --all` - Показать все сопоставления\n" +
-		"Список всех созданных сопоставлений\n\n" +
-		"`/unmap слово` - Удалить сопоставление\n" +
-		"Удаляет сопоставление для указанного слова\n\n" +
-		"*Как работают маппинги:*\n" +
-		"1. Бот ищет точные совпадения ключевых слов\n" +
-		"2. Если не найдено, ищет частичные совпадения\n" +
-		"3. При нескольких совпадениях выбирает с наивысшим приоритетом\n\n" +
-		"💡 *Совет:* Создайте маппинги для часто используемых слов"
-	if locale == "en" {
-		text = "🏷️ *Category management*\n\n" +
-			"/categories - List categories\n\n" +
-			"`/map keyword = category_name` - Add mapping\n" +
-			"Creates automatic category mapping by keyword\n\n" +
-			"`/map keyword` - Show mapping\n\n" +
-			"`/map --all` - Show all mappings\n\n" +
-			"`/unmap keyword` - Remove mapping"
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) showStatsHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	h.logger.Debug("showStatsHelp called",
-		zap.Int64("chatID", update.Message.Chat.ID),
-		zap.Int64("userID", update.Message.From.ID))
-
-	text := "📊 *Статистика и отчеты*\n\n" +
-		"`/stats [период]` - Общая статистика\n" +
-		"Показывает доходы и расходы за период\n\n" +
-		"*Варианты периода:*\n" +
-		"• /stats - Текущий месяц\n" +
-		"• `/stats 2023\\-12` - Конкретный месяц \\(YYYY\\-MM\\)\n" +
-		"• `/stats week` - Текущая неделя\n\n" +
-		"`/top\\_categories [период] [лимит]` - Топ категорий\n" +
-		"Показывает категории с наибольшими расходами\n\n" +
-		"*Примеры:*\n" +
-		"• /top\\_categories - Топ\\-5 за текущий месяц\n" +
-		"• `/top\\_categories 2023\\-12` - Топ\\-5 за декабрь 2023\n" +
-		"• `/top\\_categories week 10` - Топ\\-10 за неделю\n\n" +
-		"`/recent [лимит]` - Последние транзакции\n" +
-		"Показывает последние транзакции\n\n" +
-		"*Примеры:*\n" +
-		"• /recent - Последние 10 транзакций\n" +
-		"• `/recent 20` - Последние 20 транзакций\n\n" +
-		"`/export [период] [лимит]` - Экспорт данных\n" +
-		"Экспортирует транзакции в CSV формат\n\n" +
-		"*Примеры:*\n" +
-		"• /export - Экспорт за текущий месяц\n" +
-		"• `/export 2023\\-12` - Экспорт за декабрь 2023\n" +
-		"• `/export week 100` - Экспорт 100 транзакций за неделю"
-	if locale == "en" {
-		text = "📊 *Statistics and reports*\n\n" +
-			"`/stats [period]` - Summary stats\n\n" +
-			"`/top_categories [period] [limit]` - Top categories\n\n" +
-			"`/recent [limit]` - Recent transactions\n\n" +
-			"`/export [period] [limit]` - CSV export"
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-
-	_, err := h.bot.Send(msg)
-	if err != nil {
-		h.logger.Error("failed to send stats help message",
-			zap.Int64("chatID", update.Message.Chat.ID),
-			zap.Error(err))
-	} else {
-		h.logger.Debug("stats help message sent successfully",
-			zap.Int64("chatID", update.Message.Chat.ID))
-	}
-}
-
-func (h *Handler) showSettingsHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := `⚙️ *Настройки*
-
-/language - Выбор языка
-Показывает клавиатуру для выбора языка интерфейса
-• 🇷🇺 Русский
-• 🇺🇸 English
-
-/payments - Платежи на сегодня
-/accounts - Личные счета по умолчанию для каждой валюты
-
-/currency - Настройка валюты
-Показывает клавиатуру для выбора валюты по умолчанию
-• ₽ RUB
-• $ USD
-• € EUR
-• £ GBP
-• ¥ JPY
-
-/profile - Профиль пользователя
-Показывает информацию о пользователе:
-• UserID и TenantID
-• Язык интерфейса
-• Валюта по умолчанию
-• Статус авторизации
-
-/settings - Открыть настройки счетов
-
-💡 *Рекомендации:*
-• Установите удобный язык интерфейса
-• Выберите основную валюту для транзакций
-• Регулярно проверяйте профиль`
-	if locale == "en" {
-		text = `⚙️ *Settings*
-
-/language - Choose interface language
-/currency - Choose default currency
-/payments - Payments due today
-/accounts - Set your default account for each currency
-/profile - Show user profile`
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) showAdminHelp(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	text := "👨‍💼 *Административные команды*\n\n" +
-		"*Доступно только в сборке withgrpc*\n\n" +
-		"`/create_category code название` - Создать категорию\n" +
-		"Создает новую категорию в системе\n\n" +
-		"*Пример:*\n" +
-		"• `/create_category cat-entertainment Развлечения`\n\n" +
-		"`/rename_category category_id новое_название` - Переименовать категорию\n" +
-		"Изменяет название существующей категории\n\n" +
-		"*Пример:*\n" +
-		"• `/rename_category cat-food Еда и напитки`\n\n" +
-		"`/delete_category category_id` - Удалить категорию\n" +
-		"Удаляет категорию из системы\n\n" +
-		"*Пример:*\n" +
-		"• `/delete_category cat-old-category`\n\n" +
-		"⚠️ *Внимание:* Эти команды доступны только в специальной сборке бота с поддержкой gRPC.\n\n" +
-		"💡 *Для обычных пользователей:*\n" +
-		"Используйте команды /categories и /map для работы с категориями"
-	if locale == "en" {
-		text = "👨‍💼 *Admin commands*\n\n" +
-			"*Available only in withgrpc build*\n\n" +
-			"`/create_category code name`\n" +
-			"`/rename_category category_id new_name`\n" +
-			"`/delete_category category_id`\n\n" +
-			"For regular usage, use /categories and /map."
-	}
-
-	kb := ui.CreateBackToHelpKeyboard(locale)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, text)
-	msg.ParseMode = "Markdown"
-	msg.ReplyMarkup = kb
-	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) WithReceiptDB(db *sql.DB) { h.receiptDB = db }

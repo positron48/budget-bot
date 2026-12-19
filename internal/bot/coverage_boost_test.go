@@ -85,23 +85,14 @@ func TestCoverageBoost(t *testing.T) {
 	h.startLogin(context.Background(), update)
 	h.handleOAuthEmail(context.Background(), update)
 	h.handleOAuthCode(context.Background(), update)
-	h.handleSwitchTenant(context.Background(), update)
-	h.handleCategories(context.Background(), update)
 	h.handleUnmap(context.Background(), update)
-	h.handleLanguage(context.Background(), update)
-	h.handleCurrency(context.Background(), update)
 	h.handleProfile(context.Background(), update)
 	h.handleCreateCategory(context.Background(), update)
 	h.handleRenameCategory(context.Background(), update)
 	h.handleDeleteCategory(context.Background(), update)
-	h.handleHelp(context.Background(), update)
-	h.showMainHelp(context.Background(), update)
-	h.showAuthHelp(context.Background(), update)
-	h.showTransactionsHelp(context.Background(), update)
-	h.showCategoriesHelp(context.Background(), update)
-	h.showStatsHelp(context.Background(), update)
-	h.showSettingsHelp(context.Background(), update)
-	h.showAdminHelp(context.Background(), update)
+	for _, section := range []string{"switch_tenant", "categories", "language", "currency", "help:", "help:auth", "help:transactions", "help:categories", "help:stats", "help:settings", "help:admin"} {
+		h.showMenuPage(context.Background(), 456, 456, 0, section)
+	}
 
 	// Test error utils
 	_ = GetUserFriendlyError(nil)
@@ -459,13 +450,13 @@ func TestGRPCClientsCoverage(t *testing.T) {
 		client := &grpcclient.FakeReportClient{}
 		
 		// Test GetStats
-		_, err := client.GetStats(ctx, "tenant1", now, now, "token")
+		_, err := client.GetStats(ctx, "tenant1", now, now, "token", "ru")
 		if err != nil {
 			t.Errorf("GetStats failed: %v", err)
 		}
 
 		// Test TopCategories
-		_, err = client.TopCategories(ctx, "tenant1", now, now, 10, "token")
+		_, err = client.TopCategories(ctx, "tenant1", now, now, 10, "token", "ru")
 		if err != nil {
 			t.Errorf("TopCategories failed: %v", err)
 		}

@@ -40,9 +40,9 @@ func TestGRPCReportClient_Error(t *testing.T) {
     ctx := context.Background()
     from := time.Date(2025, 8, 1, 0, 0, 0, 0, time.UTC)
     to := from.AddDate(0, 1, -1)
-    _, e := c.GetStats(ctx, "tenant", from, to, "tok")
+    _, e := c.GetStats(ctx, "tenant", from, to, "tok", "ru")
     if e == nil { t.Fatal("expected error") }
-    _, e = c.TopCategories(ctx, "tenant", from, to, 5, "tok")
+    _, e = c.TopCategories(ctx, "tenant", from, to, 5, "tok", "ru")
     if e == nil { t.Fatal("expected error") }
 }
 

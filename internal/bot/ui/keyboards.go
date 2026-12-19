@@ -98,54 +98,6 @@ func CreateTenantKeyboard(items []*grpcclient.Tenant) tgbotapi.InlineKeyboardMar
 	return tgbotapi.NewInlineKeyboardMarkup(rows...)
 }
 
-// CreateMainMenuKeyboard builds the main menu keyboard.
-func CreateMainMenuKeyboard() tgbotapi.ReplyKeyboardMarkup {
-	row1 := tgbotapi.NewKeyboardButtonRow(
-		tgbotapi.NewKeyboardButton("/stats"),
-		tgbotapi.NewKeyboardButton("/recent"),
-		tgbotapi.NewKeyboardButton("/top_categories"),
-	)
-	row2 := tgbotapi.NewKeyboardButtonRow(
-		tgbotapi.NewKeyboardButton("/categories"),
-		tgbotapi.NewKeyboardButton("/profile"),
-		tgbotapi.NewKeyboardButton("/help"),
-	)
-	kb := tgbotapi.NewReplyKeyboard(row1, row2)
-	kb.ResizeKeyboard = true
-	kb.Selective = true
-	return kb
-}
-
-// CreateHelpKeyboard builds the main help menu keyboard.
-func CreateHelpKeyboard(locale string) tgbotapi.InlineKeyboardMarkup {
-	authLabel := "🔐 Аутентификация"
-	txLabel := "💰 Транзакции"
-	catLabel := "🏷️ Категории"
-	statsLabel := "📊 Статистика"
-	settingsLabel := "⚙️ Настройки"
-	adminLabel := "👨‍💼 Админ"
-	if locale == "en" {
-		authLabel = "🔐 Auth"
-		txLabel = "💰 Transactions"
-		catLabel = "🏷️ Categories"
-		statsLabel = "📊 Stats"
-		settingsLabel = "⚙️ Settings"
-		adminLabel = "👨‍💼 Admin"
-	}
-	auth := tgbotapi.NewInlineKeyboardButtonData(authLabel, "help:auth")
-	transactions := tgbotapi.NewInlineKeyboardButtonData(txLabel, "help:transactions")
-	categories := tgbotapi.NewInlineKeyboardButtonData(catLabel, "help:categories")
-	stats := tgbotapi.NewInlineKeyboardButtonData(statsLabel, "help:stats")
-	settings := tgbotapi.NewInlineKeyboardButtonData(settingsLabel, "help:settings")
-	admin := tgbotapi.NewInlineKeyboardButtonData(adminLabel, "help:admin")
-
-	return tgbotapi.NewInlineKeyboardMarkup(
-		tgbotapi.NewInlineKeyboardRow(auth, transactions),
-		tgbotapi.NewInlineKeyboardRow(categories, stats),
-		tgbotapi.NewInlineKeyboardRow(settings, admin),
-	)
-}
-
 // CreateBackToHelpKeyboard builds a keyboard with back button.
 func CreateBackToHelpKeyboard(locale string) tgbotapi.InlineKeyboardMarkup {
 	label := "🔙 Назад к справке"

@@ -62,7 +62,7 @@ func TestCreateCurrencyKeyboard_ReturnsKeyboard(t *testing.T) {
 
 func TestCreateMainMenuKeyboard_ReturnsKeyboard(t *testing.T) {
 	// Test that CreateMainMenuKeyboard returns a keyboard
-	keyboard := CreateMainMenuKeyboard()
+	keyboard := CreateMainMenuKeyboard("ru")
 	assert.NotNil(t, keyboard)
 	assert.IsType(t, tgbotapi.ReplyKeyboardMarkup{}, keyboard)
 }

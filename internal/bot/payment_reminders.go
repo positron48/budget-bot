@@ -103,21 +103,22 @@ func (h *Handler) showTodayPayments(ctx context.Context, m *tg.Message) {
 			_, _ = h.bot.Send(tg.NewMessage(chat, tr(locale, "Настройки недоступны.", "Settings unavailable.")))
 			return
 		}
-		_, _ = h.bot.Send(tg.NewMessage(chat, settings))
 		if m.CommandArguments() != "" {
+			_, _ = h.bot.Send(tg.NewMessage(chat, settings))
 			return
 		}
 		items, err := h.todayPayments(ctx, s, time.Now(), 0)
 		if err == nil {
+			if len(items) == 0 {
+				settings = tr(locale, "На сегодня неоплаченных платежей нет.", "No unpaid payments due today.") + "\n\n" + settings
+			}
+			_, _ = h.bot.Send(tg.NewMessage(chat, settings))
 			for _, o := range items {
 				if err = h.sendPaymentCard(ctx, s, o, false); err != nil {
 					break
 				}
 			}
 			if err == nil {
-				if len(items) == 0 {
-					_, _ = h.bot.Send(tg.NewMessage(chat, tr(locale, "На сегодня неоплаченных платежей нет.", "No unpaid payments due today.")))
-				}
 				return
 			}
 		}

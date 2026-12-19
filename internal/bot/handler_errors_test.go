@@ -18,8 +18,8 @@ import (
 
 // failing clients to simulate backend errors
 type failReport struct{ grpcclient.ReportClient }
-func (f *failReport) GetStats(_ context.Context, _ string, _ , _ time.Time, _ string) (*domain.Stats, error) { return nil, errors.New("boom") }
-func (f *failReport) TopCategories(_ context.Context, _ string, _ , _ time.Time, _ int, _ string) ([]*domain.CategoryTotal, error) { return nil, errors.New("boom") }
+func (f *failReport) GetStats(_ context.Context, _ string, _ , _ time.Time, _, _ string) (*domain.Stats, error) { return nil, errors.New("boom") }
+func (f *failReport) TopCategories(_ context.Context, _ string, _ , _ time.Time, _ int, _, _ string) ([]*domain.CategoryTotal, error) { return nil, errors.New("boom") }
 
 type failTx struct{ grpcclient.TransactionClient }
 func (f *failTx) ListRecent(_ context.Context, _ string, _ int, _ string) ([]*pb.Transaction, error) { return nil, errors.New("boom") }
