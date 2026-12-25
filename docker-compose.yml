@@ -20,6 +20,7 @@ services:
     environment:
       # Telegram Bot Configuration
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_FEEDBACK_CHAT_ID=${TELEGRAM_FEEDBACK_CHAT_ID:-}
       - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-https://api.telegram.org/}
       - TELEGRAM_DEBUG=${TELEGRAM_DEBUG:-false}
       - TELEGRAM_UPDATES_TIMEOUT=${TELEGRAM_UPDATES_TIMEOUT:-30}

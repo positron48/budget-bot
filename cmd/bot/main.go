@@ -137,6 +137,7 @@ func main() {
 	}()
 
 	http.HandleFunc("/internal/telegram/link", h.WebLink)
+	http.Handle("/internal/telegram/feedback", botpkg.NewFeedbackHandler(bot, cfg.Telegram.FeedbackChatID))
 
 	// Webhook mode vs long polling
 	if cfg.Telegram.WebhookEnable {

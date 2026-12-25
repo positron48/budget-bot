@@ -26,6 +26,8 @@ type Config struct {
 type TelegramConfig struct {
 	// Token is a Telegram Bot API token
 	Token string `mapstructure:"token"`
+	// FeedbackChatID is the private recipient of website feedback. Zero disables it.
+	FeedbackChatID int64 `mapstructure:"feedback_chat_id"`
 	// APIBaseURL allows pointing to a local Telegram emulator
 	APIBaseURL string `mapstructure:"api_base_url"`
 	// Socks5Proxy optionally routes all Telegram Bot API HTTP requests through a SOCKS5 proxy.
@@ -141,6 +143,7 @@ func Load() (*Config, error) {
 
 	// Map some convenient env names
 	_ = v.BindEnv("telegram.token", "TELEGRAM_BOT_TOKEN")
+	_ = v.BindEnv("telegram.feedback_chat_id", "TELEGRAM_FEEDBACK_CHAT_ID")
 	_ = v.BindEnv("telegram.api_base_url", "TELEGRAM_API_BASE_URL")
 	_ = v.BindEnv("telegram.socks5_proxy", "TELEGRAM_SOCKS5_PROXY")
 	_ = v.BindEnv("telegram.debug", "TELEGRAM_DEBUG")

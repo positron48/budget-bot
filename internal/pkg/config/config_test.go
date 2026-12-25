@@ -47,3 +47,14 @@ func TestRegistrationWebBaseURL(t *testing.T) {
 		t.Fatal("missing registration URL")
 	}
 }
+
+func TestFeedbackRecipient(t *testing.T) {
+	t.Setenv("TELEGRAM_FEEDBACK_CHAT_ID", "12345678901")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Telegram.FeedbackChatID != 12345678901 {
+		t.Fatal("missing feedback recipient")
+	}
+}
