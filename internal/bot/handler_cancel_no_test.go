@@ -35,8 +35,8 @@ func TestHandler_Cancel_And_CategorySelection(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(8100)
     userID := int64(98)
+    chatID := userID
 
     // cancel should clear state
     updCancel := tgbotapi.Update{UpdateID: 1, Message: &tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/cancel"}}
@@ -47,10 +47,7 @@ func TestHandler_Cancel_And_CategorySelection(t *testing.T) {
     updLogin := tgbotapi.Update{UpdateID: 2, Message: &tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/login"}}
     updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:6}}
     h.HandleUpdate(ctx, updLogin)
-    updEmail := updLogin; updEmail.UpdateID = 3; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil
-    h.HandleUpdate(ctx, updEmail)
-    updPass := updLogin; updPass.UpdateID = 4; updPass.Message.Text = "p"; updPass.Message.Entities = nil
-    h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
     updTx := updLogin; updTx.UpdateID = 5; updTx.Message.Text = "100 кофе"; updTx.Message.Entities = nil
     h.HandleUpdate(ctx, updTx)
     // choose category - transaction should be created immediately

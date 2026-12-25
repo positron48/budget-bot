@@ -6,21 +6,19 @@ import (
 	"fmt"
 	"time"
 
+	grpcclient "budget-bot/internal/grpc"
 	pb "budget-bot/internal/pb/budget/v1"
 	"budget-bot/internal/repository"
-	grpcclient "budget-bot/internal/grpc"
 	"go.uber.org/zap"
 )
 
-
-
 // OAuthManager coordinates OAuth flows and session persistence.
 type OAuthManager struct {
-	oauthClient  grpcclient.OAuthClient
-	authClient   grpcclient.AuthClientInterface // Added for token refresh
-	sessionRepo  repository.SessionRepository
-	logger       *zap.Logger
-	webBaseURL   string
+	oauthClient grpcclient.OAuthClient
+	authClient  grpcclient.AuthClientInterface // Added for token refresh
+	sessionRepo repository.SessionRepository
+	logger      *zap.Logger
+	webBaseURL  string
 }
 
 // NewOAuthManager constructs an OAuthManager.
@@ -49,21 +47,18 @@ func NewOAuthManagerWithAuthClient(oauthClient grpcclient.OAuthClient, authClien
 func (om *OAuthManager) GenerateAuthLink(ctx context.Context, telegramID int64, email, userAgent, ipAddress string) (string, string, time.Time, error) {
 	om.logger.Info("Generating OAuth auth link",
 		zap.Int64("telegramID", telegramID),
-		zap.String("email", email),
 		zap.String("ipAddress", ipAddress))
 
 	authURL, authToken, expiresAt, err := om.oauthClient.GenerateAuthLink(ctx, email, telegramID, userAgent, ipAddress)
 	if err != nil {
 		om.logger.Error("Failed to generate auth link",
 			zap.Int64("telegramID", telegramID),
-			zap.String("email", email),
 			zap.Error(err))
 		return "", "", time.Time{}, fmt.Errorf("failed to generate auth link: %w", err)
 	}
 
 	om.logger.Info("Auth link generated successfully",
 		zap.Int64("telegramID", telegramID),
-		zap.String("email", email),
 		zap.Time("expiresAt", expiresAt))
 
 	return authURL, authToken, expiresAt, nil
@@ -71,17 +66,10 @@ func (om *OAuthManager) GenerateAuthLink(ctx context.Context, telegramID int64, 
 
 // VerifyAuthCode verifies the OAuth verification code and creates a session.
 func (om *OAuthManager) VerifyAuthCode(ctx context.Context, telegramID int64, authToken, verificationCode string) error {
-	om.logger.Info("Verifying OAuth auth code",
-		zap.Int64("telegramID", telegramID),
-		zap.String("authToken", authToken),
-		zap.String("verificationCode", verificationCode))
-
 	result, err := om.oauthClient.VerifyAuthCode(ctx, authToken, verificationCode, telegramID)
 	if err != nil {
 		om.logger.Error("Failed to verify auth code",
 			zap.Int64("telegramID", telegramID),
-			zap.String("authToken", authToken),
-			zap.String("verificationCode", verificationCode),
 			zap.Error(err))
 		return fmt.Errorf("failed to verify auth code: %w", err)
 	}
@@ -90,16 +78,20 @@ func (om *OAuthManager) VerifyAuthCode(ctx context.Context, telegramID int64, au
 		zap.Int64("telegramID", telegramID),
 		zap.String("sessionID", result.SessionID),
 		zap.String("userID", result.User.Id),
-		zap.String("accessToken", result.Tokens.AccessToken[:10]+"..."), // Логируем только первые 10 символов токена
-		zap.String("refreshToken", result.Tokens.RefreshToken[:10]+"..."),
 		zap.Int("membershipsCount", len(result.Memberships)))
 
-	// Determine default tenant from memberships
 	var defaultTenantID string
-	if len(result.Memberships) > 0 {
-		defaultTenantID = result.Memberships[0].Tenant.Id
-		om.logger.Info("Using default tenant from memberships",
-			zap.String("tenantID", defaultTenantID))
+	for _, membership := range result.Memberships {
+		id := membership.GetTenant().GetId()
+		if id != "" && (defaultTenantID == "" || membership.GetIsDefault()) {
+			defaultTenantID = id
+		}
+		if id != "" && membership.GetIsDefault() {
+			break
+		}
+	}
+	if defaultTenantID == "" {
+		return fmt.Errorf("no budget available")
 	}
 
 	// Save session to local database
@@ -132,15 +124,10 @@ func (om *OAuthManager) VerifyAuthCode(ctx context.Context, telegramID int64, au
 
 // CancelAuth cancels the OAuth authorization process.
 func (om *OAuthManager) CancelAuth(ctx context.Context, telegramID int64, authToken string) error {
-	om.logger.Info("Cancelling OAuth auth",
-		zap.Int64("telegramID", telegramID),
-		zap.String("authToken", authToken))
-
 	err := om.oauthClient.CancelAuth(ctx, authToken, telegramID)
 	if err != nil {
 		om.logger.Error("Failed to cancel auth",
 			zap.Int64("telegramID", telegramID),
-			zap.String("authToken", authToken),
 			zap.Error(err))
 		return fmt.Errorf("failed to cancel auth: %w", err)
 	}
@@ -156,7 +143,7 @@ func (om *OAuthManager) GetAuthStatus(ctx context.Context, authToken string) (st
 	status, email, expiresAt, err := om.oauthClient.GetAuthStatus(ctx, authToken)
 	if err != nil {
 		om.logger.Error("Failed to get auth status",
-			zap.String("authToken", authToken),
+
 			zap.Error(err))
 		return "", "", time.Time{}, fmt.Errorf("failed to get auth status: %w", err)
 	}
@@ -170,63 +157,63 @@ func (om *OAuthManager) GetSession(ctx context.Context, telegramID int64) (*repo
 	if err != nil {
 		return nil, err
 	}
-	
+
 	// Логируем время токенов из базы данных
 	now := time.Now()
-	om.logger.Debug("OAuthManager.GetSession: tokens from database", 
+	om.logger.Debug("OAuthManager.GetSession: tokens from database",
 		zap.Int64("telegramID", telegramID),
 		zap.Time("accessTokenExpiresAt", session.AccessTokenExpiresAt),
 		zap.Time("refreshTokenExpiresAt", session.RefreshTokenExpiresAt),
 		zap.Time("now", now),
 		zap.Duration("accessTokenTTL", session.AccessTokenExpiresAt.Sub(now)),
 		zap.Duration("refreshTokenTTL", session.RefreshTokenExpiresAt.Sub(now)))
-	
+
 	// Проверяем, не истек ли access token и есть ли authClient для обновления
 	if now.After(session.AccessTokenExpiresAt) && om.authClient != nil {
-		om.logger.Info("Access token expired, attempting refresh", 
+		om.logger.Info("Access token expired, attempting refresh",
 			zap.Int64("telegramID", telegramID),
 			zap.Time("expiresAt", session.AccessTokenExpiresAt))
-		
+
 		// Проверяем, не истек ли refresh token
 		if now.After(session.RefreshTokenExpiresAt) {
-			om.logger.Error("Refresh token also expired, cannot refresh access token", 
+			om.logger.Error("Refresh token also expired, cannot refresh access token",
 				zap.Int64("telegramID", telegramID),
 				zap.Time("refreshExpiresAt", session.RefreshTokenExpiresAt))
 			return nil, fmt.Errorf("refresh token expired")
 		}
-		
+
 		// Пытаемся обновить токены
 		err := om.RefreshTokensWithSession(ctx, session)
 		if err != nil {
-			om.logger.Error("Failed to refresh tokens", 
+			om.logger.Error("Failed to refresh tokens",
 				zap.Int64("telegramID", telegramID),
 				zap.Error(err))
 			return nil, err
 		}
-		
+
 		// Получаем обновленную сессию
 		session, err = om.sessionRepo.GetSession(ctx, telegramID)
 		if err != nil {
-			om.logger.Error("Failed to get updated session after refresh", 
+			om.logger.Error("Failed to get updated session after refresh",
 				zap.Int64("telegramID", telegramID),
 				zap.Error(err))
 			return nil, err
 		}
-		
-		om.logger.Info("Tokens refreshed successfully", 
+
+		om.logger.Info("Tokens refreshed successfully",
 			zap.Int64("telegramID", telegramID),
 			zap.Time("newExpiresAt", session.AccessTokenExpiresAt))
 	} else if now.After(session.AccessTokenExpiresAt) {
-		om.logger.Warn("Access token expired but no authClient available for refresh", 
+		om.logger.Warn("Access token expired but no authClient available for refresh",
 			zap.Int64("telegramID", telegramID),
 			zap.Time("expiresAt", session.AccessTokenExpiresAt))
 	} else {
-		om.logger.Debug("Access token is still valid", 
+		om.logger.Debug("Access token is still valid",
 			zap.Int64("telegramID", telegramID),
 			zap.Time("expiresAt", session.AccessTokenExpiresAt),
 			zap.Duration("timeUntilExpiry", session.AccessTokenExpiresAt.Sub(now)))
 	}
-	
+
 	return session, nil
 }
 
@@ -243,12 +230,12 @@ func (om *OAuthManager) RefreshTokens(ctx context.Context, telegramID int64) err
 func (om *OAuthManager) RefreshTokensWithSession(ctx context.Context, session *repository.UserSession) error {
 	access, refresh, accessExp, refreshExp, err := om.authClient.RefreshToken(ctx, session.RefreshToken)
 	if err != nil {
-		om.logger.Error("Auth client RefreshToken failed", 
+		om.logger.Error("Auth client RefreshToken failed",
 			zap.Int64("telegramID", session.TelegramID),
 			zap.Error(err))
 		return err
 	}
-	
+
 	err = om.sessionRepo.UpdateTokens(ctx, session.TelegramID, &repository.TokenPair{
 		AccessToken:           access,
 		RefreshToken:          refresh,
@@ -256,21 +243,19 @@ func (om *OAuthManager) RefreshTokensWithSession(ctx context.Context, session *r
 		RefreshTokenExpiresAt: refreshExp,
 	})
 	if err != nil {
-		om.logger.Error("Failed to update tokens in repository", 
+		om.logger.Error("Failed to update tokens in repository",
 			zap.Int64("telegramID", session.TelegramID),
 			zap.Error(err))
 		return err
 	}
-	
-	om.logger.Info("Token refresh completed successfully", 
+
+	om.logger.Info("Token refresh completed successfully",
 		zap.Int64("telegramID", session.TelegramID),
 		zap.Time("newAccessExp", accessExp),
 		zap.Time("newRefreshExp", refreshExp))
-	
+
 	return nil
 }
-
-
 
 // Logout removes stored session for a user.
 func (om *OAuthManager) Logout(ctx context.Context, telegramID int64) error {

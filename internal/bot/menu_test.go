@@ -287,3 +287,29 @@ func TestMenuSettingsApplyAndReturn(t *testing.T) {
 	require.Contains(t, m.Get("text"), "/login")
 	require.Contains(t, m.Get("reply_markup"), "remove_keyboard")
 }
+
+func TestNewEnglishChatLogin(t *testing.T) {
+	h, api, _ := newMenuHandler(t)
+	h.auth.oauthClient = &fakeOAuthClient{}
+	send := func(text string) string {
+		u := menuUpdate(text)
+		u.Message.From.ID, u.Message.Chat.ID = 42, 42
+		u.Message.From.LanguageCode = "en-GB"
+		h.HandleUpdate(t.Context(), u)
+		return api.messages[len(api.messages)-1].Get("text")
+	}
+	h.auth.webBaseURL = "https://budget.example.test/"
+	require.Contains(t, send("/start"), "Open Budget")
+	first := linkFromLastMessage(t, api, "en")
+	require.Contains(t, send("/login"), "Open Budget")
+	key := linkFromLastMessage(t, api, "en")
+	require.Equal(t, http.StatusGone, redeemTestLink(h, first).Code)
+	require.Equal(t, http.StatusNoContent, redeemTestLink(h, key).Code)
+	require.Contains(t, api.messages[len(api.messages)-1].Get("text"), "250 coffee")
+	session, err := h.auth.GetSession(t.Context(), 42)
+	require.NoError(t, err)
+	require.Equal(t, "tenant_123", session.TenantID)
+	require.Contains(t, send("/help"), "receipt photo")
+	require.True(t, h.saveSetting(t.Context(), 42, "lang", "ru"))
+	require.Contains(t, send("/start"), "Отправьте сумму")
+}

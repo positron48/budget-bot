@@ -33,17 +33,14 @@ func TestHandler_Language_Currency_Stats_Top_Recent_Export(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(3000)
     userID := int64(88)
+    chatID := userID
 
     // login to create session
     updStart := tgbotapi.Update{UpdateID: 1, Message: &tgbotapi.Message{Chat: &tgbotapi.Chat{ID: chatID}, From: &tgbotapi.User{ID: userID}, Text: "/login"}}
     updStart.Message.Entities = []tgbotapi.MessageEntity{{Type: "bot_command", Offset: 0, Length: 6}}
     h.HandleUpdate(ctx, updStart)
-    updEmail := updStart; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil
-    h.HandleUpdate(ctx, updEmail)
-    updPass := updStart; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil
-    h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     // /language -> callback
     updLang := updStart; updLang.UpdateID = 4; updLang.Message.Text = "/language"; updLang.Message.Entities = []tgbotapi.MessageEntity{{Type: "bot_command", Offset: 0, Length: 9}}

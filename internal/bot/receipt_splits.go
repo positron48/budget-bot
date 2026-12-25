@@ -160,7 +160,7 @@ func (h *Handler) handleSplitCallback(ctx context.Context, cb *tg.CallbackQuery)
 		}
 		r.tx = tx
 		text := "✓ " + r.summary(tx.CategoryParts) + accountLine(locale, tx)
-		kb := ui.CreatePostSelectionKeyboard(r.op.SelectionSource, r.op.OpID, locale, true)
+		kb := ui.CreatePostSelectionKeyboard(r.op.SelectionSource, r.op.OpID, locale, true, h.canChangeAccount(ctx, r.session, tx))
 		_, _ = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, cb.Message.MessageID, text, kb))
 		if original := r.op.ConfirmationMessageID; original != nil && *original != cb.Message.MessageID {
 			_, _ = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, *original, text, kb))

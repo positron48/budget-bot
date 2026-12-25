@@ -241,7 +241,11 @@ func (h *Handler) handleAmountEditReply(ctx context.Context, msg *tg.Message) bo
 		return true
 	}
 	ref := fmt.Sprintf(":%d:%d", e.prompt, msg.MessageID)
-	preview := tg.NewMessage(chat, tx.Comment+"\n"+displayPaymentAmount(tx.Amount.MinorUnits, tx.Amount.CurrencyCode)+" → "+displayPaymentAmount(amount, code)+accountLine(locale, &pb.Transaction{AssetAccountName: name}))
+	accountDetail := accountLine(locale, &pb.Transaction{AssetAccountName: name})
+	if tx.AssetAccountId != "" && account == "" {
+		accountDetail = "\n" + tr(locale, "Счёт: Без счёта", "Account: No account")
+	}
+	preview := tg.NewMessage(chat, tx.Comment+"\n"+displayPaymentAmount(tx.Amount.MinorUnits, tx.Amount.CurrencyCode)+" → "+displayPaymentAmount(amount, code)+accountDetail)
 	if tx.PaymentOccurrenceId != "" {
 		preview.Text += "\n" + tr(locale, "После изменения проверьте привязанный регулярный платёж.", "Review the linked recurring payment after editing.")
 	}
@@ -302,7 +306,7 @@ func (h *Handler) showEditedAmount(ctx context.Context, chat int64, message int,
 	if e.opID != "" && h.opCtxs != nil {
 		op, err := h.opCtxs.Get(ctx, e.opID)
 		if err == nil && op != nil {
-			kb = ui.CreatePostSelectionKeyboard(op.SelectionSource, e.opID, locale, kind == domain.TransactionExpense)
+			kb = ui.CreatePostSelectionKeyboard(op.SelectionSource, e.opID, locale, kind == domain.TransactionExpense, h.canChangeAccount(ctx, s, tx))
 			if op.CategoryIDSelected != nil && *op.CategoryIDSelected == name && op.CategoryNameSelected != nil {
 				name = *op.CategoryNameSelected
 			}

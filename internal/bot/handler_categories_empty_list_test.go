@@ -31,13 +31,12 @@ func TestHandler_Categories_EmptyList(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(9100)
     userID := int64(88)
+    chatID := userID
     // login
     updLogin := tgbotapi.Update{UpdateID: 1, Message:&tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/login"}}; updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:6}}
     h.HandleUpdate(ctx, updLogin)
-    updEmail := updLogin; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil; h.HandleUpdate(ctx, updEmail)
-    updPass := updLogin; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil; h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     upd := updLogin; upd.UpdateID = 4; upd.Message.Text = "/categories"; upd.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:11}}
     h.HandleUpdate(ctx, upd)

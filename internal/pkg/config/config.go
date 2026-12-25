@@ -109,7 +109,7 @@ func Load() (*Config, error) {
 	_ = godotenv.Load()
 
 	// Defaults
-	v.SetDefault("telegram.debug", true)
+	v.SetDefault("telegram.debug", false)
 	v.SetDefault("telegram.updates_timeout", 30)
 	v.SetDefault("telegram.socks5_proxy", "")
 	v.SetDefault("telegram.webhook_enable", false)
@@ -122,7 +122,7 @@ func Load() (*Config, error) {
 	v.SetDefault("metrics.enabled", false)
 	v.SetDefault("metrics.address", ":9090")
 	v.SetDefault("server.address", ":8088")
-	v.SetDefault("oauth.web_base_url", "http://localhost:3000")
+	v.SetDefault("oauth.web_base_url", "http://localhost:3030")
 	v.SetDefault("openrouter.enable", false)
 	v.SetDefault("openrouter.receipt_model", "google/gemini-3.1-flash-lite")
 	v.SetDefault("openrouter.base_url", "https://openrouter.ai/api/v1")
@@ -150,6 +150,7 @@ func Load() (*Config, error) {
 	_ = v.BindEnv("telegram.webhook_domain", "TELEGRAM_WEBHOOK_DOMAIN")
 	_ = v.BindEnv("telegram.webhook_path", "TELEGRAM_WEBHOOK_PATH")
 
+	_ = v.BindEnv("oauth.web_base_url", "OAUTH_WEB_BASE_URL")
 	_ = v.BindEnv("grpc.address", "GRPC_SERVER_ADDRESS")
 	_ = v.BindEnv("grpc.insecure", "GRPC_INSECURE")
 

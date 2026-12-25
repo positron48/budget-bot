@@ -2,7 +2,7 @@ telegram:
   token: "${TELEGRAM_BOT_TOKEN}"
   socks5_proxy: ""
   api_base_url: "http://127.0.0.1:3001/bot%s/%s"
-  debug: true
+  debug: false
   updates_timeout: 30
   webhook_enable: false
   webhook_url: ""

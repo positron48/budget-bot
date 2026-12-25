@@ -26,18 +26,22 @@ func (h *Handler) handleStart(ctx context.Context, update tg.Update) {
 	}
 	s, err := h.auth.GetSession(ctx, m.From.ID)
 	if err != nil || s == nil {
+		if strings.HasPrefix(m.Text, "/start") {
+			h.startLogin(ctx, update)
+			return
+		}
 		msg := tg.NewMessage(m.Chat.ID, tr(locale,
-			"Войдите через /login, чтобы записывать траты и смотреть остатки.\n\n/help — что умеет бот",
-			"Sign in with /login to record expenses and check balances.\n\n/help — how to use the bot"))
+			"Войдите через /login, чтобы записывать траты и смотреть остатки. При первом входе мы создадим бюджет.\n\n/help — что умеет бот",
+			"Sign in with /login to record expenses and check balances. Your first sign-in creates a budget.\n\n/help — how to use the bot"))
 		msg.ReplyMarkup = tg.NewRemoveKeyboard(false)
 		_, _ = h.bot.Send(msg)
 		return
 	}
-	h.sendMainMenu(m.Chat.ID, locale)
+	h.sendMainMenu(m.Chat.ID, locale, "")
 }
 
-func (h *Handler) sendMainMenu(chatID int64, locale string) {
-	msg := tg.NewMessage(chatID, tr(locale,
+func (h *Handler) sendMainMenu(chatID int64, locale, greeting string) {
+	msg := tg.NewMessage(chatID, greeting+tr(locale,
 		"Отправьте сумму и описание или фото чека.\n\n250 кофе\n+50000 зарплата\n\n/help — примеры и команды",
 		"Send an amount and description or a receipt photo.\n\n250 coffee\n+50000 salary\n\n/help — examples and commands"))
 	msg.ReplyMarkup = ui.CreateMainMenuKeyboard(locale)

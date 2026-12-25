@@ -38,8 +38,6 @@ func (o *OAuthGRPCClient) GenerateAuthLink(ctx context.Context, email string, te
 // VerifyAuthCode verifies the OAuth verification code.
 func (o *OAuthGRPCClient) VerifyAuthCode(ctx context.Context, authToken, verificationCode string, telegramUserID int64) (*VerifyAuthCodeResult, error) {
 	o.log.Info("Sending VerifyAuthCode request to gRPC",
-		zap.String("authToken", authToken),
-		zap.String("verificationCode", verificationCode),
 		zap.Int64("telegramUserID", telegramUserID))
 
 	res, err := o.client.VerifyAuthCode(ctx, &pb.VerifyAuthCodeRequest{
@@ -49,32 +47,13 @@ func (o *OAuthGRPCClient) VerifyAuthCode(ctx context.Context, authToken, verific
 	})
 	if err != nil {
 		o.log.Error("gRPC VerifyAuthCode failed",
-			zap.String("authToken", authToken),
-			zap.String("verificationCode", verificationCode),
 			zap.Int64("telegramUserID", telegramUserID),
 			zap.Error(err))
 		return nil, err
 	}
 
-	accessTokenLog := ""
-	refreshTokenLog := ""
-	if res.Tokens != nil {
-		if len(res.Tokens.AccessToken) > 10 {
-			accessTokenLog = res.Tokens.AccessToken[:10] + "..."
-		} else {
-			accessTokenLog = res.Tokens.AccessToken
-		}
-		if len(res.Tokens.RefreshToken) > 10 {
-			refreshTokenLog = res.Tokens.RefreshToken[:10] + "..."
-		} else {
-			refreshTokenLog = res.Tokens.RefreshToken
-		}
-	}
-	
 	o.log.Info("gRPC VerifyAuthCode succeeded",
 		zap.String("sessionID", res.SessionId),
-		zap.String("accessToken", accessTokenLog),
-		zap.String("refreshToken", refreshTokenLog),
 		zap.String("userID", res.User.Id),
 		zap.Int("membershipsCount", len(res.Memberships)))
 
@@ -147,5 +126,3 @@ func (o *OAuthGRPCClient) GetAuthLogs(ctx context.Context, telegramUserID int64,
 	}
 	return res.Logs, res.TotalCount, nil
 }
-
-

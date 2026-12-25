@@ -17,9 +17,44 @@ import (
 func accountLine(locale string, tx *pb.Transaction) string {
 	name := tx.GetAssetAccountName()
 	if name == "" {
-		name = tr(locale, "Без счёта", "No account")
+		return ""
 	}
 	return "\n" + tr(locale, "Счёт: ", "Account: ") + name
+}
+
+// Only offer a change if the transaction is linked or has an eligible account.
+func (h *Handler) canChangeAccount(ctx context.Context, s *repository.UserSession, tx *pb.Transaction) bool {
+	if tx.GetAssetAccountId() != "" {
+		return true
+	}
+	currency := tx.GetAmount().GetCurrencyCode()
+	if h.accounts == nil || s == nil || currency == "" {
+		return false
+	}
+	options, err := h.accounts.List(ctx, s.TenantID, s.AccessToken)
+	if err != nil {
+		return false
+	}
+	for _, a := range options {
+		if a.GetCurrencyCode() == currency && a.GetAccountId() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// A mapping change leaves the rest of the original receipt actions intact.
+func hasAccountAction(message *tg.Message) bool {
+	if message.ReplyMarkup != nil {
+		for _, row := range message.ReplyMarkup.InlineKeyboard {
+			for _, b := range row {
+				if b.CallbackData != nil && strings.HasPrefix(*b.CallbackData, "acct:edit:") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Bind settings buttons to both the Telegram user and the currently signed-in budget member.
@@ -215,6 +250,6 @@ func (h *Handler) operationAccountCallback(ctx context.Context, cb *tg.CallbackQ
 		txTypeLabel(op.TxType, locale), float64(tx.GetAmount().GetMinorUnits())/100, tx.GetAmount().GetCurrencyCode(), tx.GetComment(),
 		tr(locale, "Категория", "Category"), category)
 	text = h.receiptDetails(ctx, s, tx, locale, text)
-	_, err = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, id, text, ui.CreatePostSelectionKeyboard(op.SelectionSource, opID, locale, op.TxType == "expense")))
+	_, err = h.bot.Request(tg.NewEditMessageTextAndMarkup(chat, id, text, ui.CreatePostSelectionKeyboard(op.SelectionSource, opID, locale, op.TxType == "expense", h.canChangeAccount(ctx, s, tx))))
 	return err == nil
 }

@@ -24,13 +24,12 @@ func TestHandler_CategoryCommands_InvalidArgs(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(8900)
     userID := int64(50)
+    chatID := userID
     // login
     updLogin := tgbotapi.Update{UpdateID: 1, Message:&tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/login"}}; updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:6}}
     h.HandleUpdate(ctx, updLogin)
-    updEmail := updLogin; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil; h.HandleUpdate(ctx, updEmail)
-    updPass := updLogin; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil; h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     // invalid create: missing args
     updCreate := updLogin; updCreate.UpdateID = 4; updCreate.Message.Text = "/create_category"; updCreate.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:16}}

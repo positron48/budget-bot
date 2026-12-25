@@ -33,13 +33,12 @@ func TestHandler_Recent_InvalidLimit_And_Error(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(9300)
     userID := int64(55)
+    chatID := userID
     // login
     updLogin := tgbotapi.Update{UpdateID: 1, Message:&tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/login"}}; updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:6}}
     h.HandleUpdate(ctx, updLogin)
-    updEmail := updLogin; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil; h.HandleUpdate(ctx, updEmail)
-    updPass := updLogin; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil; h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     // invalid limit (non-number) should default to 10 and then error path triggers
     updRecent := updLogin; updRecent.UpdateID = 4; updRecent.Message.Text = "/recent abc"; updRecent.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:7}}

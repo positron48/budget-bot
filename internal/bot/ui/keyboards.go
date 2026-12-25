@@ -18,7 +18,7 @@ func CreateCategoryKeyboard(categories []*domain.Category) tgbotapi.InlineKeyboa
 }
 
 // CreatePostSelectionKeyboard builds actions after category is selected.
-func CreatePostSelectionKeyboard(source, opID, locale string, expense bool) tgbotapi.InlineKeyboardMarkup {
+func CreatePostSelectionKeyboard(source, opID, locale string, expense, showAccount bool) tgbotapi.InlineKeyboardMarkup {
 	changeLabel := "Сменить категорию"
 	forgetLabel := "Забыть выбор"
 	rememberLabel := "Запомнить выбор"
@@ -31,7 +31,10 @@ func CreatePostSelectionKeyboard(source, opID, locale string, expense bool) tgbo
 	if locale == "en" {
 		accountLabel = "Change account"
 	}
-	account := tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(accountLabel, "acct:edit:"+opID))
+	var account []tgbotapi.InlineKeyboardButton
+	if showAccount {
+		account = append(account, tgbotapi.NewInlineKeyboardButtonData(accountLabel, "acct:edit:"+opID))
+	}
 	if expense {
 		label := "Разделить"
 		if locale == "en" {
@@ -45,12 +48,15 @@ func CreatePostSelectionKeyboard(source, opID, locale string, expense bool) tgbo
 	}
 	editRow := tgbotapi.NewInlineKeyboardRow(tgbotapi.NewInlineKeyboardButtonData(edit, "edit:op:"+opID))
 	change := tgbotapi.NewInlineKeyboardButtonData(changeLabel, "v1:change:"+opID)
+	action := tgbotapi.NewInlineKeyboardButtonData(rememberLabel, "v1:remember:"+opID)
 	if source == "mapping" {
-		forget := tgbotapi.NewInlineKeyboardButtonData(forgetLabel, "v1:forget:"+opID)
-		return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(forget, change), account, editRow)
+		action = tgbotapi.NewInlineKeyboardButtonData(forgetLabel, "v1:forget:"+opID)
 	}
-	remember := tgbotapi.NewInlineKeyboardButtonData(rememberLabel, "v1:remember:"+opID)
-	return tgbotapi.NewInlineKeyboardMarkup(tgbotapi.NewInlineKeyboardRow(remember, change), account, editRow)
+	rows := [][]tgbotapi.InlineKeyboardButton{tgbotapi.NewInlineKeyboardRow(action, change)}
+	if len(account) > 0 {
+		rows = append(rows, account)
+	}
+	return tgbotapi.NewInlineKeyboardMarkup(append(rows, editRow)...)
 }
 
 // CreateChangeCategoryKeyboard builds category keyboard bound to operation id.

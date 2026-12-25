@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -26,6 +25,7 @@ type Handler struct {
 	bot        *tgbotapi.BotAPI
 	states     repository.DialogStateRepository
 	auth       *OAuthManager
+	links      webLinks
 	logger     *zap.Logger
 	parser     *MessageParser
 	categories grpcclient.CategoryClient
@@ -129,6 +129,18 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 
 	metrics.IncUpdate()
 
+	m := update.Message
+	if privateChat(m.Chat, m.From) && h.prefs != nil && m.From.LanguageCode != "" {
+		// Respect /language after the first private message.
+		if _, err := h.prefs.GetPreferences(ctx, m.From.ID); err == sql.ErrNoRows {
+			lang := "en"
+			if strings.EqualFold(strings.SplitN(m.From.LanguageCode, "-", 2)[0], "ru") {
+				lang = "ru"
+			}
+			_ = h.prefs.SavePreferences(ctx, &repository.UserPreferences{TelegramID: m.From.ID, Language: lang, DefaultCurrency: "RUB"})
+		}
+	}
+
 	// Debug logging for command detection
 	if strings.HasPrefix(update.Message.Text, "/") {
 		h.logger.Debug("potential command detected",
@@ -179,18 +191,6 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 	if h.handleSplitAmount(ctx, update.Message) || h.handlePaymentAmount(ctx, update.Message) {
 		return
 	}
-	rec, _ := h.states.GetState(ctx, update.Message.From.ID)
-	if rec != nil {
-		switch rec.State {
-		case repository.StateWaitingForOAuthEmail:
-			h.handleOAuthEmail(ctx, update)
-			return
-		case repository.StateWaitingForOAuthCode:
-			h.handleOAuthCode(ctx, update)
-			return
-		}
-	}
-
 	// Try parse transaction
 	parsed, _ := h.parser.ParseMessage(update.Message.Text)
 	if parsed != nil && parsed.IsValid {
@@ -227,8 +227,6 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		if sess != nil {
 			h.logger.Debug("Got valid session for user",
 				zap.Int64("telegramID", update.Message.From.ID),
-				zap.String("accessToken", sess.AccessToken[:int(math.Min(float64(len(sess.AccessToken)), 10))]+"..."),
-				zap.String("refreshToken", sess.RefreshToken[:int(math.Min(float64(len(sess.RefreshToken)), 10))]+"..."),
 				zap.Time("accessTokenExpiresAt", sess.AccessTokenExpiresAt),
 				zap.Time("refreshTokenExpiresAt", sess.RefreshTokenExpiresAt),
 				zap.Time("now", time.Now()),
@@ -253,7 +251,6 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 
 				h.logger.Debug("Calling ListCategories with access token",
 					zap.Int64("telegramID", update.Message.From.ID),
-					zap.String("accessToken", sess.AccessToken[:int(math.Min(float64(len(sess.AccessToken)), 10))]+"..."),
 					zap.String("transactionType", string(parsed.Type)),
 					zap.String("locale", locale))
 				list, err := h.categories.ListCategories(ctx, sess.TenantID, sess.AccessToken, parsed.Type, locale)
@@ -405,7 +402,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 				tr(locale, "✅ Сохранено:", "✅ Saved:"),
 				txTypeLabel(string(parsed.Type), locale), amt, cur, parsed.Description, label, categoryDisplayName))
 			msg.Text += accountLine(locale, saved)
-			msg.ReplyMarkup = ui.CreatePostSelectionKeyboard(source, opID, locale, parsed.Type == domain.TransactionExpense)
+			msg.ReplyMarkup = ui.CreatePostSelectionKeyboard(source, opID, locale, parsed.Type == domain.TransactionExpense, h.canChangeAccount(ctx, sess, saved))
 			sent, _ := h.bot.Send(msg)
 			if h.opCtxs != nil && sent.MessageID != 0 {
 				_ = h.opCtxs.SetConfirmationMessageID(ctx, opID, sent.MessageID)
@@ -415,7 +412,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		// No session; just echo parse
 		locale := h.userLocale(ctx, update.Message.From.ID)
 		msgText := fmt.Sprintf("%s %s %.2f %s — %s", tr(locale, "Распознано:", "Parsed:"), txTypeLabel(string(parsed.Type), locale), amt, cur, parsed.Description)
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, msgText)
+		msg := tgbotapi.NewMessage(update.Message.Chat.ID, msgText+tr(locale, "\nЧтобы сохранить операцию, войдите через /login.", "\nSign in with /login to save transactions."))
 		_, sendErr := h.bot.Send(msg)
 		if sendErr != nil {
 			h.logger.Error("failed to send parse result", zap.Error(sendErr), zap.String("text", msgText))
@@ -427,7 +424,7 @@ func (h *Handler) HandleUpdate(ctx context.Context, update tgbotapi.Update) {
 		// Provide simple validation feedback
 		locale := h.userLocale(ctx, update.Message.From.ID)
 		msgText := tr(locale, "Не удалось распознать сообщение. Убедитесь, что указана сумма (например: 100 кофе)", "Could not parse the message. Make sure amount is provided (e.g. 100 coffee)")
-		if len(parsed.Errors) > 0 {
+		if locale != "en" && len(parsed.Errors) > 0 {
 			// Show first error in a user-friendly way
 			msgText = tr(locale, "Ошибка: ", "Error: ") + parsed.Errors[0]
 		}
@@ -673,7 +670,7 @@ func (h *Handler) handleCallback(ctx context.Context, update tgbotapi.Update) {
 			op := &repository.OperationContext{OpID: opID, TelegramID: cb.From.ID, TenantID: sess.TenantID, TransactionID: &txID,
 				DescriptionOriginal: desc, CategoryIDSelected: &categoryID, CategoryNameSelected: &categoryName, SelectionSource: "manual", TxType: typeStr, AmountMinor: amountMinor, Currency: currency}
 			if err := h.opCtxs.Create(ctx, op); err == nil {
-				msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
+				msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense", h.canChangeAccount(ctx, sess, saved))
 			}
 		}
 		sent, _ := h.bot.Send(msg)
@@ -696,10 +693,12 @@ func (h *Handler) dispatchCommand(ctx context.Context, update tgbotapi.Update, c
 	switch command {
 	case "start", "menu":
 		h.handleStart(ctx, update)
-	case "login":
+	case "login", "register":
+		if !privateChat(update.Message.Chat, update.Message.From) {
+			_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(h.userLocale(ctx, update.Message.From.ID), "Войдите в личном чате с ботом.", "Use /login in a private chat with the bot.")))
+			return
+		}
 		h.startLogin(ctx, update)
-	case "register":
-		h.startRegister(ctx, update)
 	case "logout":
 		h.handleLogout(ctx, update)
 	case "map":
@@ -773,7 +772,7 @@ func (h *Handler) handleRememberCallback(ctx context.Context, cb *tgbotapi.Callb
 	metrics.IncMappingMutation("remember")
 	_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Запомнил", "Remembered")))
 	if cb.Message != nil {
-		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense"))
+		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense", hasAccountAction(cb.Message)))
 		_, _ = h.bot.Request(edit)
 		categoryName := ""
 		if op.CategoryNameSelected != nil {
@@ -782,7 +781,7 @@ func (h *Handler) handleRememberCallback(ctx context.Context, cb *tgbotapi.Callb
 			categoryName = *op.CategoryIDSelected
 		}
 		confirm := tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf(tr(locale, "Запомнил сопоставление: \"%s\" -> \"%s\".", "Saved mapping: \"%s\" -> \"%s\"."), strings.TrimSpace(op.DescriptionOriginal), categoryName))
-		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense")
+		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("mapping", opID, locale, op.TxType == "expense", hasAccountAction(cb.Message))
 		_, _ = h.bot.Send(confirm)
 	}
 }
@@ -805,7 +804,7 @@ func (h *Handler) handleForgetCallback(ctx context.Context, cb *tgbotapi.Callbac
 	metrics.IncMappingMutation("forget")
 	_, _ = h.bot.Request(tgbotapi.NewCallback(cb.ID, tr(locale, "Забыл", "Forgotten")))
 	if cb.Message != nil {
-		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense"))
+		edit := tgbotapi.NewEditMessageReplyMarkup(cb.Message.Chat.ID, cb.Message.MessageID, ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense", hasAccountAction(cb.Message)))
 		_, _ = h.bot.Request(edit)
 		categoryName := ""
 		if op.CategoryNameSelected != nil {
@@ -814,7 +813,7 @@ func (h *Handler) handleForgetCallback(ctx context.Context, cb *tgbotapi.Callbac
 			categoryName = *op.CategoryIDSelected
 		}
 		confirm := tgbotapi.NewMessage(cb.Message.Chat.ID, fmt.Sprintf(tr(locale, "Удалил сопоставление: \"%s\" -> \"%s\".", "Removed mapping: \"%s\" -> \"%s\"."), strings.TrimSpace(op.DescriptionOriginal), categoryName))
-		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
+		confirm.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense", hasAccountAction(cb.Message))
 		_, _ = h.bot.Send(confirm)
 	}
 }
@@ -970,7 +969,7 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 		)
 	}
 	msg := tgbotapi.NewMessage(cb.Message.Chat.ID, h.receiptDetails(ctx, sess, saved, locale, txt))
-	msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense")
+	msg.ReplyMarkup = ui.CreatePostSelectionKeyboard("manual", opID, locale, op.TxType == "expense", h.canChangeAccount(ctx, sess, saved))
 	sent, _ := h.bot.Send(msg)
 	if sent.MessageID != 0 {
 		_ = h.opCtxs.SetConfirmationMessageID(ctx, opID, sent.MessageID)
@@ -980,102 +979,14 @@ func (h *Handler) handleCategorySelectV1(ctx context.Context, cb *tgbotapi.Callb
 }
 
 func (h *Handler) handleCancel(ctx context.Context, update tgbotapi.Update) {
+	h.links.cancel(update.Message.From.ID)
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	_ = h.states.ClearState(ctx, update.Message.From.ID)
 	_, _ = h.bot.Send(tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Текущая операция отменена", "Current operation canceled")))
 }
 
-func (h *Handler) startLogin(ctx context.Context, update tgbotapi.Update) {
-	_ = h.states.SetState(ctx, update.Message.From.ID, repository.StateWaitingForOAuthEmail, nil, nil)
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Введите email для авторизации через OAuth:", "Enter email for OAuth login:"))
-	_, err := h.bot.Send(msg)
-	if err != nil {
-		h.logger.Error("failed to send OAuth login email prompt", zap.Error(err))
-	}
-}
-
-func (h *Handler) handleOAuthEmail(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	email := strings.TrimSpace(update.Message.Text)
-
-	// Простая валидация email на стороне клиента
-	if !isValidEmail(email) {
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Неверный формат email. Пожалуйста, введите корректный email адрес.\n\nПример: user@example.com", "Invalid email format. Please enter a valid email.\n\nExample: user@example.com"))
-		_, _ = h.bot.Send(msg)
-		return
-	}
-
-	// Generate OAuth auth link
-	userAgent := "TelegramBot/1.0"
-	ipAddress := "127.0.0.1" // In real implementation, get from request context
-
-	authURL, authToken, expiresAt, err := h.auth.GenerateAuthLink(ctx, update.Message.From.ID, email, userAgent, ipAddress)
-	if err != nil {
-		errorMsg := GetUserFriendlyError(err)
-		if IsRetryableError(err) {
-			errorMsg += tr(locale, "\n\nПопробуйте снова через несколько секунд.", "\n\nPlease try again in a few seconds.")
-		} else {
-			errorMsg += tr(locale, "\n\nПопробуйте снова /login", "\n\nTry again with /login")
-		}
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, errorMsg)
-		_, _ = h.bot.Send(msg)
-		return
-	}
-
-	// Store auth token in context for later verification
-	ctxMap := map[string]any{
-		"email":     email,
-		"authToken": authToken,
-		"expiresAt": expiresAt,
-	}
-	_ = h.states.SetState(ctx, update.Message.From.ID, repository.StateWaitingForOAuthCode, ctxMap, nil)
-
-	// Send auth link to user
-	authMessage := fmt.Sprintf(tr(locale, "Для авторизации перейдите по ссылке:\n%s\n\nПосле авторизации введите код подтверждения, который появится на странице.", "Open this link to authorize:\n%s\n\nAfter that enter the verification code from the page."), authURL)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, authMessage)
-	_, _ = h.bot.Send(msg)
-}
-
-func (h *Handler) handleOAuthCode(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	rec, _ := h.states.GetState(ctx, update.Message.From.ID)
-	if rec == nil || rec.Context == nil {
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Начните с /login", "Start with /login"))
-		_, _ = h.bot.Send(msg)
-		return
-	}
-
-	authToken, _ := rec.Context["authToken"].(string)
-	verificationCode := strings.TrimSpace(update.Message.Text)
-
-	h.logger.Info("User entered verification code",
-		zap.Int64("telegramID", update.Message.From.ID),
-		zap.String("verificationCode", verificationCode),
-		zap.String("authToken", authToken))
-
-	if err := h.auth.VerifyAuthCode(ctx, update.Message.From.ID, authToken, verificationCode); err != nil {
-		errorMsg := GetUserFriendlyError(err)
-		if IsRetryableError(err) {
-			errorMsg += tr(locale, "\n\nПопробуйте снова через несколько секунд.", "\n\nPlease try again in a few seconds.")
-		} else {
-			errorMsg += tr(locale, "\n\nПопробуйте снова /login", "\n\nTry again with /login")
-		}
-		msg := tgbotapi.NewMessage(update.Message.Chat.ID, errorMsg)
-		_, _ = h.bot.Send(msg)
-		return
-	}
-
-	_ = h.states.ClearState(ctx, update.Message.From.ID)
-	if privateChat(update.Message.Chat, update.Message.From) {
-		h.sendMainMenu(update.Message.Chat.ID, locale)
-		return
-	}
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы вошли в бюджет.", "Signed in."))
-	_, _ = h.bot.Send(msg)
-}
-
 func (h *Handler) handleLogout(ctx context.Context, update tgbotapi.Update) {
+	h.links.cancel(update.Message.From.ID)
 	locale := h.userLocale(ctx, update.Message.From.ID)
 	_ = h.auth.Logout(ctx, update.Message.From.ID)
 	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Вы вышли из бюджета. Войти снова — /login", "Signed out. Sign in again with /login"))
@@ -1088,23 +999,12 @@ func (h *Handler) getSessionWithErrorHandling(ctx context.Context, chatID int64,
 	locale := h.userLocale(ctx, userID)
 	session, err := h.auth.GetSession(ctx, userID)
 	if err != nil {
-		errorMsg := GetUserFriendlyError(err)
-		if errorMsg == "" {
-			errorMsg = tr(locale, "Требуется авторизация", "Authorization required")
-		}
-		errorMsg += tr(locale, "\n\nВыполните вход: /login", "\n\nPlease login: /login")
+		errorMsg := tr(locale, "Войдите через /login", "Sign in with /login")
 		msg := tgbotapi.NewMessage(chatID, errorMsg)
 		_, _ = h.bot.Send(msg)
 		return nil, false
 	}
 	return session, true
-}
-
-// Registration is not supported in OAuth flow - users should register through the web interface
-func (h *Handler) startRegister(ctx context.Context, update tgbotapi.Update) {
-	locale := h.userLocale(ctx, update.Message.From.ID)
-	msg := tgbotapi.NewMessage(update.Message.Chat.ID, tr(locale, "Регистрация через бота не поддерживается. Пожалуйста, зарегистрируйтесь через веб-интерфейс.", "Registration in bot is not supported. Please register in the web interface."))
-	_, _ = h.bot.Send(msg)
 }
 
 func (h *Handler) handleMap(ctx context.Context, update tgbotapi.Update) {

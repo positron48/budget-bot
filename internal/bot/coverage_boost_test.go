@@ -60,7 +60,6 @@ func TestCoverageBoost(t *testing.T) {
 
 	// Test basic handler methods
 	h.handleLogout(context.Background(), update)
-	h.startRegister(context.Background(), update)
 	h.handleTopCategories(context.Background(), update)
 	h.handleRecent(context.Background(), update)
 	h.handleExport(context.Background(), update)
@@ -83,8 +82,6 @@ func TestCoverageBoost(t *testing.T) {
 	h.handleStart(context.Background(), update)
 	h.handleCancel(context.Background(), update)
 	h.startLogin(context.Background(), update)
-	h.handleOAuthEmail(context.Background(), update)
-	h.handleOAuthCode(context.Background(), update)
 	h.handleUnmap(context.Background(), update)
 	h.handleProfile(context.Background(), update)
 	h.handleCreateCategory(context.Background(), update)

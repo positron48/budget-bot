@@ -136,6 +136,8 @@ func main() {
 		}
 	}()
 
+	http.HandleFunc("/internal/telegram/link", h.WebLink)
+
 	// Webhook mode vs long polling
 	if cfg.Telegram.WebhookEnable {
 		// Determine webhook URL

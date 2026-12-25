@@ -33,8 +33,8 @@ func TestHandler_Export_DetailedCoverage(t *testing.T) {
 	h.fmt = ui.NewMessageFormatter()
 
 	ctx := context.Background()
-	chatID := int64(9999)
 	userID := int64(8888)
+	chatID := userID
 
 	// Login first
 	updLogin := tgbotapi.Update{
@@ -48,17 +48,7 @@ func TestHandler_Export_DetailedCoverage(t *testing.T) {
 	updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type: "bot_command", Offset: 0, Length: 6}}
 	h.HandleUpdate(ctx, updLogin)
 	
-	updEmail := updLogin
-	updEmail.UpdateID = 2
-	updEmail.Message.Text = "test@example.com"
-	updEmail.Message.Entities = nil
-	h.HandleUpdate(ctx, updEmail)
-	
-	updPass := updLogin
-	updPass.UpdateID = 3
-	updPass.Message.Text = "password123"
-	updPass.Message.Entities = nil
-	h.HandleUpdate(ctx, updPass)
+	completeLoginForTest(t, h, userID)
 
 	// Test 1: Export with no arguments (default current month)
 	t.Run("Export_NoArgs_DefaultMonth", func(t *testing.T) {
@@ -254,8 +244,8 @@ func TestHandler_Export_ErrorHandling(t *testing.T) {
 	h.fmt = ui.NewMessageFormatter()
 
 	ctx := context.Background()
-	chatID := int64(7777)
 	userID := int64(6666)
+	chatID := userID
 
 	// Test export without login (should show login message)
 	t.Run("Export_WithoutLogin", func(t *testing.T) {

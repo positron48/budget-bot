@@ -36,3 +36,14 @@ func TestLoad_DefaultsAndEnvOverride(t *testing.T) {
 		t.Fatalf("openrouter model env override not applied: %s", cfg.OpenRouter.Model)
 	}
 }
+
+func TestRegistrationWebBaseURL(t *testing.T) {
+	t.Setenv("OAUTH_WEB_BASE_URL", "https://budget.example.test")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OAuth.WebBaseURL != "https://budget.example.test" {
+		t.Fatal("missing registration URL")
+	}
+}

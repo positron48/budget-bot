@@ -45,16 +45,13 @@ func TestHandler_ErrorBranches_NoPanic(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(7000)
     userID := int64(11)
+    chatID := userID
     // login
     updStart := tgbotapi.Update{UpdateID: 1, Message: &tgbotapi.Message{Chat: &tgbotapi.Chat{ID: chatID}, From: &tgbotapi.User{ID: userID}, Text: "/login"}}
     updStart.Message.Entities = []tgbotapi.MessageEntity{{Type: "bot_command", Offset: 0, Length: 6}}
     h.HandleUpdate(ctx, updStart)
-    updEmail := updStart; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil
-    h.HandleUpdate(ctx, updEmail)
-    updPass := updStart; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil
-    h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     // /stats with failing report
     updStats := updStart; updStats.UpdateID = 4; updStats.Message.Text = "/stats"; updStats.Message.Entities = []tgbotapi.MessageEntity{{Type: "bot_command", Offset: 0, Length: 6}}

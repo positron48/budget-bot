@@ -31,13 +31,12 @@ func TestHandler_TopCategories_WithArgsLimits(t *testing.T) {
     h.fmt = ui.NewMessageFormatter()
 
     ctx := context.Background()
-    chatID := int64(9200)
     userID := int64(5)
+    chatID := userID
     // login
     updLogin := tgbotapi.Update{UpdateID: 1, Message:&tgbotapi.Message{Chat:&tgbotapi.Chat{ID:chatID}, From:&tgbotapi.User{ID:userID}, Text:"/login"}}; updLogin.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:6}}
     h.HandleUpdate(ctx, updLogin)
-    updEmail := updLogin; updEmail.UpdateID = 2; updEmail.Message.Text = "u@e"; updEmail.Message.Entities = nil; h.HandleUpdate(ctx, updEmail)
-    updPass := updLogin; updPass.UpdateID = 3; updPass.Message.Text = "p"; updPass.Message.Entities = nil; h.HandleUpdate(ctx, updPass)
+    completeLoginForTest(t, h, userID)
 
     // excessive limit -> clamped
     updTop1 := updLogin; updTop1.UpdateID = 4; updTop1.Message.Text = "/top_categories 2025-08 999"; updTop1.Message.Entities = []tgbotapi.MessageEntity{{Type:"bot_command", Offset:0, Length:14}}

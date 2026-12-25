@@ -115,42 +115,6 @@ func TestHandler_HandleUpdate_Comprehensive(t *testing.T) {
 		assert.True(t, true, "HandleUpdate should handle command without entities with multiple words")
 	})
 
-	// Test 7: HandleUpdate with OAuth email state
-	t.Run("HandleUpdate_OAuthEmailState", func(t *testing.T) {
-		err := states.SetState(ctx, 12345, repository.StateWaitingForOAuthEmail, nil, nil)
-		assert.NoError(t, err)
-
-		update := tgbotapi.Update{
-			UpdateID: 6,
-			Message: &tgbotapi.Message{
-				Chat: &tgbotapi.Chat{ID: 67890},
-				From: &tgbotapi.User{ID: 12345},
-				Text: "test@example.com",
-			},
-		}
-		h.HandleUpdate(ctx, update)
-		assert.True(t, true, "HandleUpdate with OAuth email state should handle it")
-		_ = states.ClearState(ctx, 12345)
-	})
-
-	// Test 8: HandleUpdate with OAuth code state
-	t.Run("HandleUpdate_OAuthCodeState", func(t *testing.T) {
-		err := states.SetState(ctx, 12345, repository.StateWaitingForOAuthCode, nil, nil)
-		assert.NoError(t, err)
-
-		update := tgbotapi.Update{
-			UpdateID: 7,
-			Message: &tgbotapi.Message{
-				Chat: &tgbotapi.Chat{ID: 67890},
-				From: &tgbotapi.User{ID: 12345},
-				Text: "123456",
-			},
-		}
-		h.HandleUpdate(ctx, update)
-		assert.True(t, true, "HandleUpdate with OAuth code state should handle it")
-		_ = states.ClearState(ctx, 12345)
-	})
-
 	// Test 9: HandleUpdate with transaction parsing and no session (echo parse)
 	t.Run("HandleUpdate_TransactionNoSession", func(t *testing.T) {
 		update := tgbotapi.Update{

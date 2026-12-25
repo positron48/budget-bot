@@ -122,3 +122,21 @@ func TestTelegramAccountsFromSettingsToReceipt(t *testing.T) {
 	require.Empty(t, fixture.saved[id].AssetAccountId)
 	require.True(t, fixture.options[0].IsDefault)
 }
+
+func TestOnlyShowEligibleReceiptAccounts(t *testing.T) {
+	fixture := &accountFixture{}
+	h := &Handler{accounts: fixture}
+	tx := &pb.Transaction{Amount: &pb.Money{CurrencyCode: "EUR"}}
+	keyboard := func(expense bool) *tg.Message {
+		kb := ui.CreatePostSelectionKeyboard("manual", "test", "en", expense, h.canChangeAccount(t.Context(), &repository.UserSession{}, tx))
+		return &tg.Message{ReplyMarkup: &kb}
+	}
+	require.Empty(t, accountLine("en", tx))
+	require.False(t, hasAccountAction(keyboard(true)))
+	require.Len(t, keyboard(false).ReplyMarkup.InlineKeyboard, 2)
+	require.Equal(t, "Split", keyboard(true).ReplyMarkup.InlineKeyboard[1][0].Text)
+	fixture.options = []*pb.TransactionAccountOption{{AccountId: "bank", CurrencyCode: "RUB"}}
+	require.False(t, hasAccountAction(keyboard(true)))
+	fixture.options[0].CurrencyCode = "EUR"
+	require.True(t, hasAccountAction(keyboard(true)))
+}
